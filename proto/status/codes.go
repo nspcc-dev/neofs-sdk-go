@@ -29,6 +29,7 @@ const (
 
 // All supported status details.
 const (
+	DetailIncompleteCause          = 0
 	DetailCorrectNetMagic          = 0
 	DetailObjectAccessDenialReason = 0
 )

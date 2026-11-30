@@ -141,17 +141,24 @@ func FromError(err error) *protostatus.Status {
 		return nil
 	}
 
-	if m, ok := errors.AsType[interface {
-		protoMessage() *protostatus.Status
-		Error() string
-	}](err); ok {
-		return m.protoMessage()
+	if st := encodedStatus(err); st != nil {
+		return st
 	}
 
 	return &protostatus.Status{
 		Code:    protostatus.InternalServerError,
 		Message: err.Error(),
 	}
+}
+
+func encodedStatus(err error) *protostatus.Status {
+	if m, ok := errors.AsType[interface {
+		protoMessage() *protostatus.Status
+		Error() string
+	}](err); ok {
+		return m.protoMessage()
+	}
+	return nil
 }
 
 func errMessageStatus(code any, msg string) string {

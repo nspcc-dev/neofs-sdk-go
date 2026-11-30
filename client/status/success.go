@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
+	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -13,9 +14,9 @@ var (
 )
 
 // Incomplete describes partially successful status when some work has been
-// done, but the result can't be considered completely fine. Details are
-// available in the associated message and client should figure out if
-// this status is sufficient for it to consider operation to be successful.
+// done, but the result can't be considered completely fine. [Incomplete.Cause]
+// may provide the underlying failure. The client should decide whether the
+// partial result is sufficient.
 type Incomplete struct {
 	msg string
 	dts []*protostatus.Status_Detail
@@ -58,6 +59,45 @@ func (x *Incomplete) SetMessage(msg string) {
 // Message should be used for debug purposes only. By default, it is empty.
 func (x Incomplete) Message() string {
 	return x.msg
+}
+
+// SetCause sets the underlying NeoFS failure status, possibly wrapped.
+// If err does not encode a known failure status, the cause is unchanged.
+func (x *Incomplete) SetCause(err error) {
+	st := encodedStatus(err)
+	if st.GetCode() < protostatus.InternalServerError {
+		return
+	}
+	b, marshalErr := proto.Marshal(st)
+	if marshalErr != nil {
+		return
+	}
+
+	for i := range x.dts {
+		if x.dts[i].GetId() == protostatus.DetailIncompleteCause {
+			x.dts[i].Value = b
+			return
+		}
+	}
+	x.dts = append(x.dts, &protostatus.Status_Detail{Id: protostatus.DetailIncompleteCause, Value: b})
+}
+
+// Cause returns the underlying failure status, or nil if the cause detail is
+// absent or cannot be decoded as a failure status. The cause is not part of the
+// error chain.
+func (x Incomplete) Cause() error {
+	for _, d := range x.dts {
+		if d.GetId() != protostatus.DetailIncompleteCause {
+			continue
+		}
+
+		var st protostatus.Status
+		if err := proto.Unmarshal(d.GetValue(), &st); err != nil || st.Code < protostatus.InternalServerError {
+			return nil
+		}
+		return ToError(&st)
+	}
+	return nil
 }
 
 // WriteIncompleteErr writes err message to Incomplete instance.
