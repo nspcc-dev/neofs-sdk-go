@@ -158,14 +158,6 @@ func TestClient_ObjectDelete(t *testing.T) {
 						require.ErrorContains(t, err, unsupportedCnrRevErr(cnrV).Error())
 					})
 				})
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestDeleteObjectServer, newTestObjectClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.ObjectDelete(ctx, anyCID, anyOID, anyValidSigner, opts)
-						return err
-					})
-				})
 				t.Run("session token", func(t *testing.T) {
 					srv := newTestDeleteObjectServer()
 					c := newTestObjectClient(t, srv)

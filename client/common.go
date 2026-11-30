@@ -8,7 +8,6 @@ import (
 
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
-	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"google.golang.org/grpc/encoding"
 	"google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/mem"
@@ -18,44 +17,6 @@ const (
 	localRequestTTL   = 1
 	defaultRequestTTL = 2
 )
-
-// groups meta parameters shared between all Client operations.
-type prmCommonMeta struct {
-	// NeoFS request X-Headers
-	xHeaders []string
-}
-
-// WithXHeaders specifies list of extended headers (string key-value pairs)
-// to be attached to the request. Must have an even length.
-//
-// Slice must not be mutated until the operation completes.
-//
-// Deprecated: Use dedicated options instead.
-func (x *prmCommonMeta) WithXHeaders(hs ...string) {
-	if len(hs)%2 != 0 {
-		panic("slice of X-Headers with odd length")
-	}
-
-	x.xHeaders = hs
-}
-
-func writeXHeadersToMeta(xHeaders []string, h *protosession.RequestMetaHeader) {
-	if len(xHeaders) == 0 {
-		return
-	}
-
-	if len(xHeaders)%2 != 0 {
-		panic("slice of X-Headers with odd length")
-	}
-
-	h.XHeaders = make([]*protosession.XHeader, len(xHeaders)/2)
-	j := 0
-
-	for i := 0; i < len(xHeaders); i += 2 {
-		h.XHeaders[j] = &protosession.XHeader{Key: xHeaders[i], Value: xHeaders[i+1]}
-		j++
-	}
-}
 
 type onlyBinarySendingCodec struct{}
 
@@ -128,18 +89,6 @@ func localFlagToTTL(local bool) uint32 {
 		return localRequestTTL
 	}
 	return defaultRequestTTL
-}
-
-func xHeadersLengthFunc(xHeaders []string) func(int) int {
-	return func(i int) int {
-		return protosession.CalculateXHeaderLength(xHeaders[i*2], xHeaders[i*2+1])
-	}
-}
-
-func writeXHeaderFunc(xHeaders []string) func([]byte, int) int {
-	return func(buf []byte, i int) int {
-		return protosession.WriteXHeader(buf, xHeaders[i*2], xHeaders[i*2+1])
-	}
 }
 
 func containerRevisionsSupported(v *protorefs.Version) bool {

@@ -16,8 +16,6 @@ import (
 
 // PrmBalanceGet groups parameters of BalanceGet operation.
 type PrmBalanceGet struct {
-	prmCommonMeta
-
 	account user.ID
 }
 
@@ -61,7 +59,6 @@ func (c *Client) BalanceGet(ctx context.Context, prm PrmBalanceGet) (accounting.
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	var res accounting.Decimal
 

@@ -261,13 +261,6 @@ func TestClient_AnnounceIntermediateTrust(t *testing.T) {
 				require.NoError(t, err)
 			})
 			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestAnnounceIntermediateReputationServer, newTestReputationClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						return c.AnnounceIntermediateTrust(ctx, anyValidEpoch, anyValidTrust, opts)
-					})
-				})
 				t.Run("iteration", func(t *testing.T) {
 					srv := newTestAnnounceIntermediateReputationServer()
 					c := newTestReputationClient(t, srv)
@@ -373,15 +366,6 @@ func TestClient_AnnounceLocalTrust(t *testing.T) {
 				srv.authenticateRequest(c.prm.signer)
 				err := c.AnnounceLocalTrust(ctx, anyValidEpoch, anyValidTrusts, anyValidOpts)
 				require.NoError(t, err)
-			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestAnnounceLocalTrustServer, newTestReputationClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						return c.AnnounceLocalTrust(ctx, anyValidEpoch, anyValidTrusts, opts)
-					})
-				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {

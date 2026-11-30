@@ -14,9 +14,7 @@ import (
 )
 
 // PrmAnnounceLocalTrust groups optional parameters of AnnounceLocalTrust operation.
-type PrmAnnounceLocalTrust struct {
-	prmCommonMeta
-}
+type PrmAnnounceLocalTrust struct{}
 
 // AnnounceLocalTrust sends client's trust values to the NeoFS network participants.
 //
@@ -64,7 +62,6 @@ func (c *Client) AnnounceLocalTrust(ctx context.Context, epoch uint64, trusts []
 	for i := range trusts {
 		req.Body.Trusts[i] = trusts[i].ProtoMessage()
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	reqMemBuf := defaultRequestBufferPool.Get()
 
@@ -87,8 +84,6 @@ func (c *Client) AnnounceLocalTrust(ctx context.Context, epoch uint64, trusts []
 
 // PrmAnnounceIntermediateTrust groups optional parameters of AnnounceIntermediateTrust operation.
 type PrmAnnounceIntermediateTrust struct {
-	prmCommonMeta
-
 	iter uint32
 }
 
@@ -136,7 +131,6 @@ func (c *Client) AnnounceIntermediateTrust(ctx context.Context, epoch uint64, tr
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	reqMemBuf := defaultRequestBufferPool.Get()
 

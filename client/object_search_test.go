@@ -325,14 +325,6 @@ func TestClient_SearchObjects(t *testing.T) {
 						require.ErrorContains(t, err, unsupportedCnrRevErr(cnrV).Error())
 					})
 				})
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestSearchObjectsV2Server, newTestObjectClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, _, err := c.SearchObjects(ctx, anyCID, anyValidFilters, anyValidAttrs, anyRequestCursor, anyValidSigner, opts)
-						return err
-					})
-				})
 				t.Run("disable forwarding", func(t *testing.T) {
 					srv := newTestSearchObjectsV2Server()
 					c := newTestObjectClient(t, srv)
@@ -686,10 +678,6 @@ func BenchmarkSearch(b *testing.B) {
 	usr := usertest.User()
 
 	var opts SearchObjectsOptions
-	opts.WithXHeaders(
-		"hdr1", "value1",
-		"hdr2", "value2",
-	)
 	// opts.WithSessionTokenV2(sessionv2.Token{})
 
 	b.ReportAllocs()

@@ -39,7 +39,6 @@ type SearchResultItem struct {
 
 // SearchObjectsOptions groups optional parameters of [Client.SearchObjects].
 type SearchObjectsOptions struct {
-	prmCommonMeta
 	sessionToken      *session.Object
 	sessionTokenV2    *sessionv2.Token
 	bearerToken       *bearer.Token
@@ -205,10 +204,8 @@ func (c *Client) SearchObjects(ctx context.Context, cnr cid.ID, filters object.S
 	bodyLen := protoobject.CalculateSearchV2RequestBodyLength(1, cursor, opts.count, attrs, len(filters), filterLenFn, cnrRev)
 
 	ttl := localFlagToTTL(opts.noForwarding)
-	xHdrLenFn := xHeadersLengthFunc(opts.xHeaders)
-	xHdrNum := len(opts.xHeaders) / 2
 
-	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
+	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
 
 	bodyWithMetaHdrLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, metaHdrLen)
 
@@ -232,12 +229,11 @@ func (c *Client) SearchObjects(ctx context.Context, cnr cid.ID, filters object.S
 	signedBody := buf[off-bodyLen : off]
 
 	// encode meta header
-	writeXHeaderFn := writeXHeaderFunc(opts.xHeaders)
 	writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV1TokenMsg)
 	writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(bearerTokenMsg)
 	writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV2TokenMsg)
 
-	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
+	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, nil, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
 
 	var reqBuffers mem.BufferSlice
 	if c.shouldSignRequest(ttl) {

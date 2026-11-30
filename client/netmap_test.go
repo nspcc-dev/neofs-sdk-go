@@ -399,16 +399,6 @@ func TestClient_EndpointInfo(t *testing.T) {
 				_, err := c.EndpointInfo(ctx, PrmEndpointInfo{})
 				require.NoError(t, err)
 			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestGetNodeInfoServer, newTestNetmapClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.EndpointInfo(ctx, opts)
-						return err
-					})
-				})
-			})
 		})
 		t.Run("responses", func(t *testing.T) {
 			t.Run("valid", func(t *testing.T) {
@@ -663,14 +653,6 @@ func TestClient_NetworkInfo(t *testing.T) {
 				srv.authenticateRequest(c.prm.signer)
 				_, err := c.NetworkInfo(ctx, anyValidOpts)
 				require.NoError(t, err)
-			})
-			t.Run("options", func(t *testing.T) {
-				testRequestXHeaders(t, newTestNetworkInfoServer, newTestNetmapClient, func(c *Client, xhs []string) error {
-					opts := anyValidOpts
-					opts.WithXHeaders(xhs...)
-					_, err := c.NetworkInfo(ctx, opts)
-					return err
-				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {

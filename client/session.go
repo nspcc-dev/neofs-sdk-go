@@ -14,8 +14,6 @@ import (
 
 // PrmSessionCreate groups parameters of SessionCreate operation.
 type PrmSessionCreate struct {
-	prmCommonMeta
-
 	exp uint64
 }
 
@@ -95,7 +93,6 @@ func (c *Client) SessionCreate(ctx context.Context, signer user.Signer, prm PrmS
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	reqMemBuf := defaultRequestBufferPool.Get()
 

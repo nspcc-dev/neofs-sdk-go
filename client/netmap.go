@@ -16,7 +16,6 @@ import (
 
 // PrmEndpointInfo groups parameters of EndpointInfo operation.
 type PrmEndpointInfo struct {
-	prmCommonMeta
 	// Used internally for the first request to node to ensure compatibility.
 	compatAPI bool
 }
@@ -76,7 +75,6 @@ func (c *Client) EndpointInfo(ctx context.Context, prm PrmEndpointInfo) (*ResEnd
 	if prm.compatAPI {
 		req.MetaHeader.Version = version.New(2, 24).ProtoMessage()
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	reqMemBuf := defaultRequestBufferPool.Get()
 
@@ -143,7 +141,6 @@ func (c *Client) EndpointInfo(ctx context.Context, prm PrmEndpointInfo) (*ResEnd
 
 // PrmNetworkInfo groups parameters of NetworkInfo operation.
 type PrmNetworkInfo struct {
-	prmCommonMeta
 	// Used internally during dial to ensure compatibility.
 	compatAPI bool
 }
@@ -176,7 +173,6 @@ func (c *Client) NetworkInfo(ctx context.Context, prm PrmNetworkInfo) (netmap.Ne
 			ValidUntilTime: validUntilTime(ctx, reqVer),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	var res netmap.NetworkInfo
 

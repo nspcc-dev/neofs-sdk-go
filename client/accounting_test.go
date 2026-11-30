@@ -141,16 +141,6 @@ func TestClient_BalanceGet(t *testing.T) {
 				_, err := c.BalanceGet(ctx, prm)
 				require.NoError(t, err)
 			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestGetBalanceServer, newTestAccountingClient, func(c *Client, xhs []string) error {
-						opts := anyValidPrm
-						opts.WithXHeaders(xhs...)
-						_, err := c.BalanceGet(ctx, opts)
-						return err
-					})
-				})
-			})
 		})
 		t.Run("responses", func(t *testing.T) {
 			t.Run("valid", func(t *testing.T) {

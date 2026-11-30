@@ -20,7 +20,6 @@ import (
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	grpcprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
-	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	"github.com/nspcc-dev/neofs-sdk-go/stat"
@@ -40,7 +39,6 @@ type ecPartPrm struct {
 
 // shared parameters of GET/HEAD/RANGE.
 type prmObjectRead struct {
-	prmCommonMeta
 	sessionContainer
 	bearerToken *bearer.Token
 	local       bool
@@ -79,91 +77,6 @@ func (x *prmObjectRead) SelectECPart(ruleIdx uint32, partIdx uint32) {
 func (x *prmObjectRead) setECPartCommon(ruleIdx uint32) {
 	x.ecRuleIdx = ruleIdx
 	x.ecPartIDSet = true
-}
-
-func (x *prmObjectRead) preprocessECPart(apiVersion *protorefs.Version) error {
-	ecRuleIdxPos := -1
-	ecPartIdxPos := -1
-
-	for i := 0; i < len(x.xHeaders); i += 2 {
-		if x.xHeaders[i] == object.AttributeECRuleIndex {
-			if ecRuleIdxPos >= 0 {
-				return fmt.Errorf("duplicated X-header %s", x.xHeaders[i])
-			}
-			ecRuleIdxPos = i
-			continue
-		}
-		if x.xHeaders[i] == object.AttributeECPartIndex {
-			if ecPartIdxPos >= 0 {
-				return fmt.Errorf("duplicated X-header %s", x.xHeaders[i])
-			}
-			ecPartIdxPos = i
-		}
-	}
-
-	ecXHdrSet := ecRuleIdxPos >= 0 || ecPartIdxPos >= 0
-	ecFldSupported := getECPartIDFieldSupported(apiVersion)
-
-	if x.ecPartIDSet {
-		if ecXHdrSet {
-			return errors.New("EC part ID is specified by both option and X-headers")
-		}
-		if ecFldSupported {
-			return nil
-		}
-
-		x.xHeaders = append(x.xHeaders,
-			object.AttributeECRuleIndex, strconv.FormatUint(uint64(x.ecRuleIdx), 10),
-		)
-
-		if x.ecPartIdx != nil {
-			x.xHeaders = append(x.xHeaders,
-				object.AttributeECPartIndex, strconv.FormatUint(uint64(*x.ecPartIdx), 10),
-			)
-		}
-
-		x.ecPartIDSet = false
-
-		return nil
-	}
-
-	if !ecXHdrSet || !ecFldSupported {
-		return nil
-	}
-
-	if ecRuleIdxPos < 0 {
-		return fmt.Errorf("X-header %s is required for EC request", object.AttributeECRuleIndex) //nolint:staticcheck
-	}
-
-	// Replace X-headers with body field. Note that this is not required, but more
-	// compact and modern at the same time.
-
-	ruleIdx, err := strconv.ParseUint(x.xHeaders[ecRuleIdxPos+1], 10, 32)
-	if err != nil {
-		return fmt.Errorf("parse EC rule index X-header: %w", err)
-	}
-
-	if ecPartIdxPos >= 0 {
-		u, err := strconv.ParseUint(x.xHeaders[ecPartIdxPos+1], 10, 32)
-		if err != nil {
-			return fmt.Errorf("parse EC part index X-header: %w", err)
-		}
-
-		u32 := uint32(u)
-		x.ecPartIdx = new(u32)
-	}
-
-	xHeaders := make([]string, 0, len(x.xHeaders)-2)
-	for i := 0; i < len(x.xHeaders); i += 2 {
-		if x.xHeaders[i] != object.AttributeECRuleIndex && x.xHeaders[i] != object.AttributeECPartIndex {
-			xHeaders = append(xHeaders, x.xHeaders[i], x.xHeaders[i+1])
-		}
-	}
-
-	x.setECPartCommon(uint32(ruleIdx))
-	x.xHeaders = xHeaders
-
-	return nil
 }
 
 // PrmObjectGet groups optional parameters of ObjectGetInit operation.
@@ -839,9 +752,6 @@ func (c *Client) ObjectGetInit(ctx context.Context, containerID cid.ID, objectID
 		err = errSessionTokenBothVersionsSet
 		return hdr, nil, err
 	}
-	if err = prm.preprocessECPart(c.apiVersion); err != nil {
-		return hdr, nil, err
-	}
 
 	// pre-calculate body and meta header message lengths
 	var sessionV1TokenMsg *protosession.SessionToken
@@ -880,10 +790,8 @@ func (c *Client) ObjectGetInit(ctx context.Context, containerID cid.ID, objectID
 	bodyLen := protoobject.CalculateGetRequestBodyLength(prm.raw, prm.rng.GetOffset(), prm.rng.GetLength(), prm.payloadOnly, extRngFirst, extRngLast, ecPartIDLen)
 
 	ttl := localFlagToTTL(prm.local)
-	xHdrLenFn := xHeadersLengthFunc(prm.xHeaders)
-	xHdrNum := len(prm.xHeaders) / 2
 
-	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
+	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
 
 	bodyWithMetaHdrLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, metaHdrLen)
 
@@ -904,12 +812,11 @@ func (c *Client) ObjectGetInit(ctx context.Context, containerID cid.ID, objectID
 	signedBody := buf[off-bodyLen : off]
 
 	// encode meta header
-	writeXHeaderFn := writeXHeaderFunc(prm.xHeaders)
 	writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV1TokenMsg)
 	writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(bearerTokenMsg)
 	writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV2TokenMsg)
 
-	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
+	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, nil, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
 
 	var reqBuffers mem.BufferSlice
 	if c.shouldSignRequest(ttl) {
@@ -1022,9 +929,6 @@ func (c *Client) ObjectHead(ctx context.Context, containerID cid.ID, objectID oi
 		err = errSessionTokenBothVersionsSet
 		return nil, err
 	}
-	if err = prm.preprocessECPart(c.apiVersion); err != nil {
-		return nil, err
-	}
 
 	// pre-calculate body and meta header message lengths
 	var sessionV1TokenMsg *protosession.SessionToken
@@ -1058,10 +962,8 @@ func (c *Client) ObjectHead(ctx context.Context, containerID cid.ID, objectID oi
 	bodyLen := protoobject.CalculateHeadRequestBodyLength(prm.raw, ecPartIDLen)
 
 	ttl := localFlagToTTL(prm.local)
-	xHdrLenFn := xHeadersLengthFunc(prm.xHeaders)
-	xHdrNum := len(prm.xHeaders) / 2
 
-	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
+	metaHdrLen := protosession.CalculateRequestMetaHeaderLength(c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, sessionV1TokenLen, bearerTokenLen, 0, sessionV2TokenLen, validUntilTime(ctx, c.apiVersion))
 
 	bodyWithMetaHdrLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, metaHdrLen)
 
@@ -1082,12 +984,11 @@ func (c *Client) ObjectHead(ctx context.Context, containerID cid.ID, objectID oi
 	signedBody := buf[off-bodyLen : off]
 
 	// encode meta header
-	writeXHeaderFn := writeXHeaderFunc(prm.xHeaders)
 	writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV1TokenMsg)
 	writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(bearerTokenMsg)
 	writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(sessionV2TokenMsg)
 
-	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
+	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], c.apiVersion.Major, c.apiVersion.Minor, ttl, 0, nil, nil, sessionV1TokenLen, writeSessionV1TokenFn, bearerTokenLen, writeBearerTokenFn, 0, sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime(ctx, c.apiVersion))
 
 	var reqBuffers mem.BufferSlice
 	if c.shouldSignRequest(ttl) {
@@ -1190,10 +1091,6 @@ func isECPart(hdr *protoobject.Header) bool {
 	}
 
 	return ruleIndFound && partIndFound
-}
-
-func getECPartIDFieldSupported(v *protorefs.Version) bool {
-	return apiVersionGE(v, 2, 28)
 }
 
 func verifyReceivedECPart(prm ecPartPrm, parentID oid.ID, partObj object.Object, partHdr *protoobject.Header, verifyChecksums bool) error {
