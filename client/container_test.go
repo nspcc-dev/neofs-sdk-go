@@ -645,8 +645,10 @@ func TestClient_ContainerPut(t *testing.T) {
 	rs, ss := make([]netmap.ReplicaDescriptor, 2), make([]netmap.Selector, 2)
 	rs[0].SetSelectorName("SEL1")
 	ss[0].SetName("SEL1")
+	ss[0].SetFilterName("*")
 	rs[1].SetSelectorName("SEL2")
 	ss[1].SetName("SEL2")
+	ss[1].SetFilterName("*")
 	rs[0].SetNumberOfObjects(7)
 	ss[0].SetNumberOfNodes(3)
 	rs[1].SetNumberOfObjects(8)
@@ -873,6 +875,7 @@ func TestClient_ContainerPut(t *testing.T) {
 								sName := "SEL" + strconv.Itoa(i)
 								rs[i].SetSelectorName(sName)
 								ss[i].SetName(sName)
+								ss[i].SetFilterName("*")
 								rs[i].SetNumberOfObjects(1)
 								ss[i].SetNumberOfNodes(1)
 							}
@@ -884,6 +887,7 @@ func TestClient_ContainerPut(t *testing.T) {
 								sName := "SEL" + strconv.Itoa(i)
 								rs[i].SetSelectorName(sName)
 								ss[i].SetName(sName)
+								ss[i].SetFilterName("*")
 								rs[i].SetNumberOfObjects(1)
 								ss[i].SetNumberOfNodes(21)
 							}
@@ -897,6 +901,7 @@ func TestClient_ContainerPut(t *testing.T) {
 							sName := "SEL" + strconv.Itoa(i)
 							rs[i].SetSelectorName(sName)
 							ss[i].SetName(sName)
+							ss[i].SetFilterName("*")
 							rs[i].SetNumberOfObjects(1)
 							ss[i].SetNumberOfNodes(8)
 						}
@@ -909,6 +914,7 @@ func TestClient_ContainerPut(t *testing.T) {
 							sName := "SEL" + strconv.Itoa(i)
 							rs[i].SetSelectorName(sName)
 							ss[i].SetName(sName)
+							ss[i].SetFilterName("*")
 							rs[i].SetNumberOfObjects(1)
 							ss[i].SetNumberOfNodes(1)
 						}
