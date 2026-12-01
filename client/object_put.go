@@ -58,7 +58,6 @@ type shortStatisticCallback func(dur time.Duration, err error)
 
 // PrmObjectPutInit groups parameters of ObjectPutInit operation.
 type PrmObjectPutInit struct {
-	prmCommonMeta
 	sessionContainer
 	bearerToken       *bearer.Token
 	local             bool
@@ -230,14 +229,12 @@ func (x *DefaultObjectWriter) writeHeader(hdr object.Object) error {
 	bodyLen := protoobject.CalculatePutInitRequestBodyLength(initFldLen)
 
 	ttl := localFlagToTTL(x.opts.local)
-	xHdrLenFn := xHeadersLengthFunc(x.opts.xHeaders)
-	xHdrNum := len(x.opts.xHeaders) / 2
 
 	var validUntilTime uint64
 	if validUntilIsSupported(x.apiVersion) {
 		validUntilTime = uint64(time.Now().Unix() + int64(x.singleMsgTimeout/time.Second))
 	}
-	x.metaHdrLen = protosession.CalculateRequestMetaHeaderLength(x.apiVersion.Major, x.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, x.sessionV1TokenLen, x.bearerTokenLen, 0, x.sessionV2TokenLen, validUntilTime)
+	x.metaHdrLen = protosession.CalculateRequestMetaHeaderLength(x.apiVersion.Major, x.apiVersion.Minor, ttl, 0, nil, x.sessionV1TokenLen, x.bearerTokenLen, 0, x.sessionV2TokenLen, validUntilTime)
 
 	bodyWithMetaHdrLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, x.metaHdrLen)
 
@@ -264,12 +261,11 @@ func (x *DefaultObjectWriter) writeHeader(hdr object.Object) error {
 	signedBody := buf[off-bodyLen : off]
 
 	// encode meta header
-	writeXHeaderFn := writeXHeaderFunc(x.opts.xHeaders)
 	writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV1TokenMsg)
 	writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.bearerTokenMsg)
 	writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV2TokenMsg)
 
-	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, uint64(validUntilTime))
+	off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, 0, nil, nil, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, uint64(validUntilTime))
 
 	var reqBuffers mem.BufferSlice
 	if x.shouldSignRequest {
@@ -384,9 +380,6 @@ func (x *DefaultObjectWriter) Write(chunk []byte) (n int, err error) {
 
 		// encode meta header
 		ttl := localFlagToTTL(x.opts.local)
-		xHdrLenFn := xHeadersLengthFunc(x.opts.xHeaders)
-		xHdrNum := len(x.opts.xHeaders) / 2
-		writeXHeaderFn := writeXHeaderFunc(x.opts.xHeaders)
 		writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV1TokenMsg)
 		writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.bearerTokenMsg)
 		writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV2TokenMsg)
@@ -395,7 +388,7 @@ func (x *DefaultObjectWriter) Write(chunk []byte) (n int, err error) {
 		if validUntilIsSupported(x.apiVersion) {
 			validUntilTime = uint64(time.Now().Unix() + int64(x.singleMsgTimeout/time.Second))
 		}
-		off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime)
+		off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, 0, nil, nil, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime)
 
 		var reqBuffers mem.BufferSlice
 		if x.shouldSignRequest {
@@ -519,9 +512,6 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 
 			// encode meta header
 			ttl := localFlagToTTL(x.opts.local)
-			xHdrLenFn := xHeadersLengthFunc(x.opts.xHeaders)
-			xHdrNum := len(x.opts.xHeaders) / 2
-			writeXHeaderFn := writeXHeaderFunc(x.opts.xHeaders)
 			writeSessionV1TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV1TokenMsg)
 			writeBearerTokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.bearerTokenMsg)
 			writeSessionV2TokenFn := protoencoding.WriteStablyMarshalledMessageFunc(x.sessionV2TokenMsg)
@@ -530,7 +520,7 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 			if validUntilIsSupported(x.apiVersion) {
 				validUntilTime = uint64(time.Now().Unix() + int64(x.singleMsgTimeout/time.Second))
 			}
-			off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, xHdrNum, xHdrLenFn, writeXHeaderFn, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime)
+			off += protosession.WriteRequestMetaHeaderToRequest(buf[off:], x.apiVersion.Major, x.apiVersion.Minor, ttl, 0, nil, nil, x.sessionV1TokenLen, writeSessionV1TokenFn, x.bearerTokenLen, writeBearerTokenFn, 0, x.sessionV2TokenLen, writeSessionV2TokenFn, validUntilTime)
 
 			var reqBuffers mem.BufferSlice
 			if x.shouldSignRequest {

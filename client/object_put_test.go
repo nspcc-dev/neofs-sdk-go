@@ -388,20 +388,6 @@ func TestClient_ObjectPut(t *testing.T) {
 						require.ErrorContains(t, err, unsupportedCnrRevErr(cnrV).Error())
 					})
 				})
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newPutObjectServer, newTestObjectClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						w, err := c.ObjectPutInit(ctx, anyValidHdr, anyValidSigner, opts)
-						if err == nil {
-							_, err = w.Write([]byte{1})
-							if err == nil {
-								err = w.Close()
-							}
-						}
-						return err
-					})
-				})
 				t.Run("local", func(t *testing.T) {
 					srv := newPutObjectServer()
 					c := newTestObjectClient(t, srv)

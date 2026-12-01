@@ -24,7 +24,6 @@ var (
 
 // PrmObjectDelete groups optional parameters of ObjectDelete operation.
 type PrmObjectDelete struct {
-	prmCommonMeta
 	sessionContainer
 	bearerToken       *bearer.Token
 	containerRevision *uint64
@@ -109,7 +108,6 @@ func (c *Client) ObjectDelete(ctx context.Context, containerID cid.ID, objectID 
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 	if prm.session != nil {
 		req.MetaHeader.SessionToken = prm.session.ProtoMessage()
 	}

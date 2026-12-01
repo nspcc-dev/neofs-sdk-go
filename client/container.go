@@ -24,8 +24,6 @@ import (
 
 // PrmContainerPut groups optional parameters of ContainerPut operation.
 type PrmContainerPut struct {
-	prmCommonMeta
-
 	session   *session.Container
 	sessionV2 *sessionv2.Token
 
@@ -171,7 +169,6 @@ func (c *Client) ContainerPut(ctx context.Context, cont container.Container, sig
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 	if prm.session != nil {
 		req.MetaHeader.SessionToken = prm.session.ProtoMessage()
 	}
@@ -244,9 +241,7 @@ func (c *Client) ContainerPut(ctx context.Context, cont container.Container, sig
 }
 
 // PrmContainerGet groups optional parameters of ContainerGet operation.
-type PrmContainerGet struct {
-	prmCommonMeta
-}
+type PrmContainerGet struct{}
 
 // ContainerGet reads NeoFS container by ID. The ID must not be zero.
 //
@@ -273,7 +268,6 @@ func (c *Client) ContainerGet(ctx context.Context, id cid.ID, prm PrmContainerGe
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	var res container.Container
 	reqMemBuf := defaultRequestBufferPool.Get()
@@ -316,9 +310,7 @@ func (c *Client) ContainerGet(ctx context.Context, id cid.ID, prm PrmContainerGe
 }
 
 // PrmContainerList groups optional parameters of ContainerList operation.
-type PrmContainerList struct {
-	prmCommonMeta
-}
+type PrmContainerList struct{}
 
 // ContainerList requests identifiers of the account-owned containers.
 //
@@ -345,7 +337,6 @@ func (c *Client) ContainerList(ctx context.Context, ownerID user.ID, prm PrmCont
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	reqMemBuf := defaultRequestBufferPool.Get()
 
@@ -384,8 +375,6 @@ func (c *Client) ContainerList(ctx context.Context, ownerID user.ID, prm PrmCont
 
 // PrmContainerDelete groups optional parameters of ContainerDelete operation.
 type PrmContainerDelete struct {
-	prmCommonMeta
-
 	tok   *session.Container
 	tokV2 *sessionv2.Token
 
@@ -496,7 +485,6 @@ func (c *Client) ContainerDelete(ctx context.Context, id cid.ID, signer neofscry
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 	if prm.tok != nil {
 		req.MetaHeader.SessionToken = prm.tok.ProtoMessage()
 	}
@@ -524,9 +512,7 @@ func (c *Client) ContainerDelete(ctx context.Context, id cid.ID, signer neofscry
 }
 
 // PrmContainerEACL groups optional parameters of ContainerEACL operation.
-type PrmContainerEACL struct {
-	prmCommonMeta
-}
+type PrmContainerEACL struct{}
 
 // ContainerEACL reads eACL table of the NeoFS container.
 //
@@ -553,7 +539,6 @@ func (c *Client) ContainerEACL(ctx context.Context, id cid.ID, prm PrmContainerE
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 
 	var res eacl.Table
 
@@ -597,8 +582,6 @@ func (c *Client) ContainerEACL(ctx context.Context, id cid.ID, prm PrmContainerE
 
 // PrmContainerSetEACL groups optional parameters of ContainerSetEACL operation.
 type PrmContainerSetEACL struct {
-	prmCommonMeta
-
 	session   *session.Container
 	sessionV2 *sessionv2.Token
 
@@ -751,7 +734,6 @@ func (c *Client) ContainerSetEACL(ctx context.Context, table eacl.Table, signer 
 			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
-	writeXHeadersToMeta(prm.xHeaders, req.MetaHeader)
 	if prm.session != nil {
 		req.MetaHeader.SessionToken = prm.session.ProtoMessage()
 	}

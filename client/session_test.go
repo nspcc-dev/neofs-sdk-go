@@ -142,14 +142,6 @@ func TestClient_SessionCreate(t *testing.T) {
 				require.NoError(t, err)
 			})
 			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestCreateSessionInfoServer, newTestSessionClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.SessionCreate(ctx, anyUsr, opts)
-						return err
-					})
-				})
 				t.Run("expiration epoch", func(t *testing.T) {
 					srv := newTestCreateSessionInfoServer()
 					c := newTestSessionClient(t, srv)

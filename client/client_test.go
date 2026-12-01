@@ -746,7 +746,6 @@ type testCommonRequestServerSettings[
 	},
 ] struct {
 	reqCreds        *authCredentials
-	reqXHdrs        []string
 	requireUnsigned bool
 	apiVersion      *protorefs.Version
 	netMagic        uint64
@@ -756,15 +755,6 @@ type testCommonRequestServerSettings[
 func (x *testCommonRequestServerSettings[_, _]) checkRequestNetworkMagic(magic uint64) {
 	x.netMagic = magic
 	x.netMagicSet = true
-}
-
-// makes the server to assert that any request has given X-headers. By default,
-// and if empty, no headers are expected.
-func (x *testCommonRequestServerSettings[_, _]) checkRequestXHeaders(xhdrs []string) {
-	if len(xhdrs)%2 != 0 {
-		panic("odd number of elements")
-	}
-	x.reqXHdrs = xhdrs
 }
 
 // makes the server to assert that any request has given API version. By
@@ -912,21 +902,10 @@ func (x testCommonRequestServerSettings[REQBODY, REQ]) verifyRequest(req REQ) er
 		return newInvalidRequestMetaHeaderErr(fmt.Errorf("non-zero network magic #%d", metaHdr.MagicNumber)) //nolint:staticcheck
 	case metaHdr.Origin != nil:
 		return newInvalidRequestMetaHeaderErr(errors.New("origin header is presented while should not be"))
-	case len(metaHdr.XHeaders) != len(x.reqXHdrs)/2:
-		return newInvalidRequestMetaHeaderErr(fmt.Errorf("number of x-headers %d differs parameterized %d",
-			len(metaHdr.XHeaders), len(x.reqXHdrs)/2))
+	case len(metaHdr.XHeaders) > 0:
+		return newInvalidRequestMetaHeaderErr(errors.New("x-headers are presented while should not be"))
 	case (metaHdr.Version.Major > 2 || metaHdr.Version.Major == 2 && metaHdr.Version.Minor >= 28) && metaHdr.ValidUntilTime == 0:
 		return newInvalidRequestMetaHeaderErr(errors.New("missing valid until time"))
-	}
-	for i := range metaHdr.XHeaders {
-		if metaHdr.XHeaders[i].Key != x.reqXHdrs[2*i] {
-			return newInvalidRequestMetaHeaderErr(fmt.Errorf("x-header #%d key %q does not equal parameterized %q",
-				i, metaHdr.XHeaders[i].Key, x.reqXHdrs[2*i]))
-		}
-		if metaHdr.XHeaders[i].Value != x.reqXHdrs[2*i+1] {
-			return newInvalidRequestMetaHeaderErr(fmt.Errorf("x-header #%d value %q does not equal parameterized %q",
-				i, metaHdr.XHeaders[i].Value, x.reqXHdrs[2*i+1]))
-		}
 	}
 	return nil
 }
@@ -1012,28 +991,6 @@ func (x testCommonResponseServerSettings[_, RESP]) signResponse(resp RESP) (*pro
 
 // func signature shortener.
 type testedClientOp = func(*Client) error
-
-// asserts that built test server expecting particular X-headers receives them
-// from the connected [Client] through on specified op execution. The op must be
-// executed with all the correct parameters to return no error.
-func testRequestXHeaders[SRV interface{ checkRequestXHeaders([]string) }](
-	t *testing.T,
-	newSrv func() SRV,
-	connect func(testing.TB, any /* SRV */) *Client,
-	op func(*Client, []string) error,
-) {
-	xhdrs := []string{
-		"x-key1", "x-val1",
-		"x-key2", "x-val2",
-	}
-
-	srv := newSrv()
-	c := connect(t, srv)
-
-	srv.checkRequestXHeaders(xhdrs)
-	err := op(c, xhdrs)
-	require.NoError(t, err)
-}
 
 func assertSignRequestErr(t testing.TB, err error) { require.ErrorContains(t, err, "sign request") }
 

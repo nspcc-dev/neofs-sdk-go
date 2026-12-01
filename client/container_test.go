@@ -674,14 +674,6 @@ func TestClient_ContainerPut(t *testing.T) {
 				require.NoError(t, err)
 			})
 			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestPutContainerServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...) //nolint:staticcheck
-						_, err := c.ContainerPut(ctx, anyValidContainer, anyValidSigner, opts)
-						return err
-					})
-				})
 				t.Run("precalculated container signature", func(t *testing.T) {
 					srv := newTestPutContainerServer()
 					c := newTestContainerClient(t, srv)
@@ -1057,16 +1049,6 @@ func TestClient_ContainerGet(t *testing.T) {
 				_, err := c.ContainerGet(ctx, anyID, PrmContainerGet{})
 				require.NoError(t, err)
 			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestGetContainerServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.ContainerGet(ctx, anyID, opts)
-						return err
-					})
-				})
-			})
 		})
 		t.Run("responses", func(t *testing.T) {
 			t.Run("valid", func(t *testing.T) {
@@ -1262,16 +1244,6 @@ func TestClient_ContainerList(t *testing.T) {
 				_, err := c.ContainerList(ctx, anyUser, PrmContainerList{})
 				require.NoError(t, err)
 			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestListContainersServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.ContainerList(ctx, anyUser, opts)
-						return err
-					})
-				})
-			})
 		})
 		t.Run("responses", func(t *testing.T) {
 			t.Run("valid", func(t *testing.T) {
@@ -1407,13 +1379,6 @@ func TestClient_ContainerDelete(t *testing.T) {
 				require.NoError(t, err)
 			})
 			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestDeleteContainerServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						return c.ContainerDelete(ctx, anyID, anyValidSigner, opts)
-					})
-				})
 				t.Run("precalculated container signature", func(t *testing.T) {
 					srv := newTestDeleteContainerServer()
 					c := newTestContainerClient(t, srv)
@@ -1590,16 +1555,6 @@ func TestClient_ContainerEACL(t *testing.T) {
 				_, err := c.ContainerEACL(ctx, anyID, PrmContainerEACL{})
 				require.NoError(t, err)
 			})
-			t.Run("options", func(t *testing.T) {
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestGetEACLServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						_, err := c.ContainerEACL(ctx, anyID, opts)
-						return err
-					})
-				})
-			})
 		})
 		t.Run("responses", func(t *testing.T) {
 			t.Run("valid", func(t *testing.T) {
@@ -1772,13 +1727,6 @@ func TestClient_ContainerSetEACL(t *testing.T) {
 						c := newTestContainerClientWithVersion(t, cnrV, srv)
 						err := c.ContainerSetEACL(ctx, anyValidEACL, anyValidSigner, anyValidOpts)
 						require.ErrorContains(t, err, unsupportedCnrRevErr(cnrV).Error())
-					})
-				})
-				t.Run("X-headers", func(t *testing.T) {
-					testRequestXHeaders(t, newTestSetEACLServer, newTestContainerClient, func(c *Client, xhs []string) error {
-						opts := anyValidOpts
-						opts.WithXHeaders(xhs...)
-						return c.ContainerSetEACL(ctx, anyValidEACL, anyValidSigner, opts)
 					})
 				})
 				t.Run("precalculated container signature", func(t *testing.T) {
