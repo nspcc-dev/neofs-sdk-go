@@ -83,7 +83,32 @@ func (x *testPutObjectServer) checkRequestHeader(hdr object.Object) { x.reqHdr =
 // payload. By default, and if nil, any payload is accepted.
 func (x *testPutObjectServer) checkRequestPayload(data []byte) { x.reqPayload = data }
 
-func (x *testPutObjectServer) verifyHeadingMessage(m *protoobject.PutRequest_Body_Init) error {
+func (x *testPutObjectServer) verifyHeadingMessage(req *protoobject.PutRequest, m *protoobject.PutRequest_Body_Init) error {
+	if err := x.testCommonClientStreamServerSettings.verifyRequest(req); err != nil {
+		return err
+	}
+	// meta header
+	metaHdr := req.MetaHeader
+	// TTL
+	if err := x.verifyTTL(metaHdr); err != nil {
+		return err
+	}
+	// session token
+	if err := x.verifySessionToken(metaHdr.GetSessionToken()); err != nil {
+		return err
+	}
+	if err := x.verifySessionTokenV2(metaHdr.GetSessionTokenV2()); err != nil {
+		return err
+	}
+	// bearer token
+	if err := x.verifyBearerToken(metaHdr.GetBearerToken()); err != nil {
+		return err
+	}
+	if metaHdr.ValidUntilTime == 0 {
+		return newInvalidRequestMetaHeaderErr(errors.New("missing valid until time"))
+	}
+
+	// body
 	if m.Header == nil {
 		return errors.New("missing header field")
 	}
@@ -124,51 +149,7 @@ func (x *testPutObjectServer) verifyHeadingMessage(m *protoobject.PutRequest_Bod
 	return nil
 }
 
-func (x *testPutObjectServer) verifyPayloadChunkMessage(chunk []byte) error {
-	ln := len(chunk)
-	if ln == 0 {
-		return errors.New("empty payload chunk")
-	}
-	if ln > maxChunkLen {
-		return fmt.Errorf("intermediate chunk exceeds the expected size limit: %dB > %dB", ln, maxChunkLen)
-	}
-	x.reqChunkLens = append(x.reqChunkLens, ln)
-	if x.reqPayload == nil {
-		return nil
-	}
-	if exp := x.reqPayload[x.reqPayloadLenCounter:]; !bytes.HasPrefix(exp, chunk) {
-		return fmt.Errorf("wrong payload chunk (remains: %dB, message: %dB)", len(exp), len(chunk))
-	}
-	x.reqPayloadLenCounter += ln
-	return nil
-}
-
-func (x *testPutObjectServer) verifyDataChunkMessage(m *protoobject.PutRequest_Body_ChunkData) error {
-	chunk := m.Payload
-	ln := len(chunk)
-	if ln == 0 {
-		return errors.New("empty payload chunk")
-	}
-	if ln > maxChunkLen {
-		return fmt.Errorf("intermediate chunk exceeds the expected size limit: %dB > %dB", ln, maxChunkLen)
-	}
-	x.reqChunkLens = append(x.reqChunkLens, ln)
-	if x.reqPayload == nil {
-		return nil
-	}
-	if x.reqPayloadID != m.StreamId {
-		return fmt.Errorf("wrong payload stream ID, initial: %d, received: %d", x.reqPayloadID, m.StreamId)
-	}
-	if exp := x.reqPayload[x.reqPayloadLenCounter:]; !bytes.HasPrefix(exp, chunk) {
-		return fmt.Errorf("wrong payload chunk (remains: %dB, message: %dB)", len(exp), len(chunk))
-	}
-	x.reqPayloadLenCounter += ln
-	return nil
-}
-
-func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
-	// TODO(https://github.com/nspcc-dev/neofs-sdk-go/issues/662): why meta is
-	//  transmitted in all stream messages when heading parts is enough?
+func (x *testPutObjectServer) verifyPayloadChunkMessage(req *protoobject.PutRequest, chunk []byte) error {
 	if err := x.testCommonClientStreamServerSettings.verifyRequest(req); err != nil {
 		return err
 	}
@@ -192,7 +173,64 @@ func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
 	if metaHdr.ValidUntilTime == 0 {
 		return newInvalidRequestMetaHeaderErr(errors.New("missing valid until time"))
 	}
-	// body
+
+	ln := len(chunk)
+	if ln == 0 {
+		return errors.New("empty payload chunk")
+	}
+	if ln > maxChunkLen {
+		return fmt.Errorf("intermediate chunk exceeds the expected size limit: %dB > %dB", ln, maxChunkLen)
+	}
+	x.reqChunkLens = append(x.reqChunkLens, ln)
+	if x.reqPayload == nil {
+		return nil
+	}
+	if exp := x.reqPayload[x.reqPayloadLenCounter:]; !bytes.HasPrefix(exp, chunk) {
+		return fmt.Errorf("wrong payload chunk (remains: %dB, message: %dB)", len(exp), len(chunk))
+	}
+	x.reqPayloadLenCounter += ln
+	return nil
+}
+
+func (x *testPutObjectServer) verifyDataChunkMessage(req *protoobject.PutRequest, m *protoobject.PutRequest_Body_ChunkData) error {
+	if req.MetaHeader != nil {
+		return errors.New("non-empty meta header")
+	}
+	verifHeader := req.GetVerifyHeader()
+	if verifHeader == nil {
+		if !x.requireUnsigned {
+			return newInvalidRequestErr(errors.New("missing verification header"))
+		}
+	} else {
+		err := x.verifyNewSignature(req)
+		if err != nil {
+			return err
+		}
+	}
+
+	chunk := m.Payload
+	ln := len(chunk)
+	if ln == 0 {
+		return errors.New("empty payload chunk")
+	}
+	if ln > maxChunkLen {
+		return fmt.Errorf("intermediate chunk exceeds the expected size limit: %dB > %dB", ln, maxChunkLen)
+	}
+	x.reqChunkLens = append(x.reqChunkLens, ln)
+	if x.reqPayload == nil {
+		return nil
+	}
+	if x.reqPayloadID != m.StreamId {
+		return fmt.Errorf("wrong payload stream ID, initial: %d, received: %d", x.reqPayloadID, m.StreamId)
+	}
+	if exp := x.reqPayload[x.reqPayloadLenCounter:]; !bytes.HasPrefix(exp, chunk) {
+		return fmt.Errorf("wrong payload chunk (remains: %dB, message: %dB)", len(exp), len(chunk))
+	}
+	x.reqPayloadLenCounter += ln
+	return nil
+}
+
+func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
 	body := req.Body
 	if body == nil {
 		return newInvalidRequestBodyErr(errors.New("missing body"))
@@ -210,7 +248,7 @@ func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
 		if v.Init == nil {
 			panic("nil oneof field container")
 		}
-		if err := x.verifyHeadingMessage(v.Init); err != nil {
+		if err := x.verifyHeadingMessage(req, v.Init); err != nil {
 			return newErrInvalidRequestField("heading part", err)
 		}
 	case *protoobject.PutRequest_Body_Chunk:
@@ -221,7 +259,7 @@ func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
 			return newErrInvalidRequestField("object part", errors.New("payload chunk must not be a 1st stream message"))
 		}
 		// nolint:staticcheck // this is a test
-		if err := x.verifyPayloadChunkMessage(v.Chunk); err != nil {
+		if err := x.verifyPayloadChunkMessage(req, v.Chunk); err != nil {
 			return newErrInvalidRequestField("chunk part", err)
 		}
 	case *protoobject.PutRequest_Body_PayloadChunk:
@@ -230,7 +268,7 @@ func (x *testPutObjectServer) verifyRequest(req *protoobject.PutRequest) error {
 		if uint64(x.reqCounter) != v.PayloadChunk.SequenceNumber+2 {
 			return newErrInvalidRequestField("object part", fmt.Errorf("request #%d but payload sequence is %d", x.reqCounter, v.PayloadChunk.SequenceNumber))
 		}
-		if err := x.verifyDataChunkMessage(v.PayloadChunk); err != nil {
+		if err := x.verifyDataChunkMessage(req, v.PayloadChunk); err != nil {
 			return newErrInvalidRequestField("chunk part", err)
 		}
 	}
