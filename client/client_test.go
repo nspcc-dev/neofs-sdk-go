@@ -823,6 +823,33 @@ func requestFullMethodName(req any) (string, error) {
 	}
 }
 
+func (x testCommonRequestServerSettings[REQBODY, REQ]) verifyNewSignature(req REQ) error {
+	method, err := requestFullMethodName(req)
+	if err != nil {
+		return newInvalidRequestVerificationHeaderErr(err)
+	}
+	magic := testServerStateOnDial.magic
+	if x.netMagicSet {
+		magic = x.netMagic
+	}
+	var (
+		rawReq, ln   = protoencoding.EncodeRequest(nil, req.GetBody(), req.GetMetaHeader())
+		hash         = sha256.Sum256(rawReq[:ln])
+		dataToVerify = protoencoding.MarshalMessage(&protorefs.RequestSignData{
+			MagicNumber: magic,
+			Method:      method,
+			RequestHash: hash[:],
+		})
+	)
+
+	err = verifyDataSignature(dataToVerify, req.GetVerifyHeader().GetRequestSignature(), x.reqCreds)
+	if err != nil {
+		return newInvalidRequestVerificationHeaderErr(fmt.Errorf("request signature: %w", err))
+	}
+
+	return nil
+}
+
 func (x testCommonRequestServerSettings[REQBODY, REQ]) verifyRequest(req REQ) error {
 	body := req.GetBody()
 	metaHdr := req.GetMetaHeader()
@@ -850,27 +877,17 @@ func (x testCommonRequestServerSettings[REQBODY, REQ]) verifyRequest(req REQ) er
 				return newInvalidRequestVerificationHeaderErr(fmt.Errorf("meta signature: %w", err))
 			}
 		} else {
-			rawReq, ln := protoencoding.EncodeRequest(nil, body, metaHdr)
-			dataToVerify := rawReq[:ln]
 			if newSignatureScheme(metaHdr.Version) {
-				method, err := requestFullMethodName(req)
+				err := x.verifyNewSignature(req)
 				if err != nil {
-					return newInvalidRequestVerificationHeaderErr(err)
+					return err
 				}
-				magic := testServerStateOnDial.magic
-				if x.netMagicSet {
-					magic = x.netMagic
+			} else {
+				rawReq, ln := protoencoding.EncodeRequest(nil, body, metaHdr)
+				if err := verifyDataSignature(
+					rawReq[:ln], verifyHdr.RequestSignature, x.reqCreds); err != nil {
+					return newInvalidRequestVerificationHeaderErr(fmt.Errorf("request signature: %w", err))
 				}
-				hash := sha256.Sum256(dataToVerify)
-				dataToVerify = protoencoding.MarshalMessage(&protorefs.RequestSignData{
-					MagicNumber: magic,
-					Method:      method,
-					RequestHash: hash[:],
-				})
-			}
-			if err := verifyDataSignature(
-				dataToVerify, verifyHdr.RequestSignature, x.reqCreds); err != nil {
-				return newInvalidRequestVerificationHeaderErr(fmt.Errorf("request signature: %w", err))
 			}
 		}
 	}
