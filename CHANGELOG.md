@@ -36,6 +36,7 @@ Bugs fixed:
  * Hardened session token delegation chain check (#914)
  * Missing errors of some failed calls in client operation statistics (#911)
  * Connection leaks on client dial failure and pool node recovery (#916)
+ * `PlacementPolicy.DecodeString` validating previous receiver value instead of parsed policy and incomplete filter/selector validation in `PlacementPolicy.Verify` (#927)
 
 ## [1.0.0-rc.24] - 2026-10-27
 

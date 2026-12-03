@@ -220,6 +220,25 @@ func TestNetMap_SetVersion(t *testing.T) {
 }
 
 func TestNetMap_ContainerNodes(t *testing.T) {
+	t.Run("missing filter", func(t *testing.T) {
+		var s netmap.Selector
+		s.SetName("MyStore")
+		s.SetNumberOfNodes(1)
+		s.SelectDistinct()
+		s.SelectByBucketAttribute("Country")
+		s.SetFilterName("FromNL")
+
+		var p netmap.PlacementPolicy
+		p.SetContainerBackupFactor(1)
+		p.SetSelectors([]netmap.Selector{s})
+
+		var nm netmap.NetMap
+		nm.SetNodes(nNodes(1))
+
+		_, err := nm.ContainerNodes(p, cidtest.ID())
+		require.ErrorContains(t, err, "filter not found")
+	})
+
 	t.Run("unlinked selectors", func(t *testing.T) {
 		t.Run("more than REP rules", func(t *testing.T) {
 			nodes := nNodes(5)

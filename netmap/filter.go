@@ -11,16 +11,22 @@ const mainFilterName = "*"
 
 // processFilters processes filters and returns error is any of them is invalid.
 func (c *context) processFilters(p PlacementPolicy) error {
-	for i := range p.filters {
-		if err := c.processFilter(p.filters[i], true); err != nil {
-			return fmt.Errorf("process filter #%d (%s): %w", i, p.filters[i].Name(), err)
+	return validateFilters(p.filters, c.processedFilters, c.numCache)
+}
+
+// validateFilters checks filters in declaration order, records top-level
+// filters in processed, and caches parsed numeric values in numCache if non-nil.
+func validateFilters(filters []Filter, processed map[string]*Filter, numCache map[string]uint64) error {
+	for i := range filters {
+		if err := validateFilter(&filters[i], true, processed, numCache); err != nil {
+			return fmt.Errorf("invalid filter #%d: %w", i, err)
 		}
 	}
 
 	return nil
 }
 
-func (c *context) processFilter(f Filter, top bool) error {
+func validateFilter(f *Filter, top bool, processed map[string]*Filter, numCache map[string]uint64) error {
 	fName := f.Name()
 	if fName == mainFilterName {
 		return fmt.Errorf("%w: '%s' is reserved", errInvalidFilterName, mainFilterName)
@@ -30,7 +36,7 @@ func (c *context) processFilter(f Filter, top bool) error {
 		return errUnnamedTopFilter
 	}
 
-	if !top && fName != "" && c.processedFilters[fName] == nil {
+	if !top && fName != "" && processed[fName] == nil {
 		return errFilterNotFound
 	}
 
@@ -39,8 +45,8 @@ func (c *context) processFilter(f Filter, top bool) error {
 	switch op := f.Op(); op {
 	case FilterOpAND, FilterOpOR:
 		for i := range inner {
-			if err := c.processFilter(inner[i], false); err != nil {
-				return fmt.Errorf("process inner filter #%d: %w", i, err)
+			if err := validateFilter(&inner[i], false, processed, numCache); err != nil {
+				return fmt.Errorf("invalid sub-filter #%d: %w", i, err)
 			}
 		}
 	default:
@@ -59,14 +65,16 @@ func (c *context) processFilter(f Filter, top bool) error {
 				return fmt.Errorf("%w: '%s'", errInvalidNumber, val)
 			}
 
-			c.numCache[val] = n
+			if numCache != nil {
+				numCache[val] = n
+			}
 		default:
 			return fmt.Errorf("%w: %s", errInvalidFilterOp, op)
 		}
 	}
 
 	if top {
-		c.processedFilters[fName] = &f
+		processed[fName] = f
 	}
 
 	return nil
