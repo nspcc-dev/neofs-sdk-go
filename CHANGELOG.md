@@ -3,14 +3,37 @@
 ## [Unreleased]
 
 New features:
- * PUT streams are a strict sequence of messages with unique IDs now (#909)
- * NeoFS API v2.29 request signature scheme (#918)
 
 Behaviour changes:
 
 Improvements:
 
 Bugs fixed:
+
+## [1.0.0-rc.25] - 2026-12-03
+
+New features:
+ * Minimum EC parts in policies (#903)
+ * Support for policies with limited number of nodes (#907)
+ * New container attribute management API (#905)
+ * PUT streams are a strict sequence of messages with unique IDs now (#909, #849)
+ * NeoFS API v2.29 request signature scheme (#918)
+ * "Select all" semantics in placement rules (#920)
+
+Behaviour changes:
+ * Simpler EACL	header value lookup API supporting lazy fetching (#913)
+ * Empty data chunk are rejected in GET payload stream now (#904)
+ * REP 0 placement rules are rejected as invalid now (#920)
+ * Request X-headers are no longer supported (#928)
+
+Improvements:
+ * Payload size can be automatically obtained from seekable readers in slicer (#900)
+ * Documentation cross-references are links now (#926)
+
+Bugs fixed:
+ * Context errors returned from client not matching context.Canceled/DeadlineExceeded (#902)
+ * Matching unavailable object attributes in EACL for SEARCH and DELETE (#908)
+ * Hardened session token delegation chain check (#914)
  * Missing errors of some failed calls in client operation statistics (#911)
  * Connection leaks on client dial failure and pool node recovery (#916)
 
@@ -612,6 +635,7 @@ Bugs fixed:
 
 See git log.
 
+[1.0.0-rc.25]: https://github.com/nspcc-dev/neofs-sdk-go/compare/v1.0.0-rc.24...v1.0.0-rc.25
 [1.0.0-rc.24]: https://github.com/nspcc-dev/neofs-sdk-go/compare/v1.0.0-rc.23...v1.0.0-rc.24
 [1.0.0-rc.23]: https://github.com/nspcc-dev/neofs-sdk-go/compare/v1.0.0-rc.22...v1.0.0-rc.23
 [1.0.0-rc.22]: https://github.com/nspcc-dev/neofs-sdk-go/compare/v1.0.0-rc.21...v1.0.0-rc.22
