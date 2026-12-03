@@ -64,6 +64,7 @@ func NetworkInfo() (x netmap.NetworkInfo) {
 	x.SetIRCandidateFee(7)
 	x.SetMaxObjectSize(8)
 	x.SetWithdrawalFee(9)
+	x.SetTombstoneLifetime(10)
 
 	return
 }
