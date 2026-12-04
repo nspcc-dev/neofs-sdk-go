@@ -282,7 +282,8 @@ func (x NetworkInfo) RawNetworkParameters() iter.Seq2[string, []byte] {
 				configMaxObjSize,
 				configWithdrawalFee,
 				configHomomorphicHashingDisabled,
-				configMaintenanceModeAllowed:
+				configMaintenanceModeAllowed,
+				configTombstoneLifetime:
 			}
 		}
 	}
@@ -578,4 +579,21 @@ func (x *NetworkInfo) AllowMaintenanceMode() {
 // Zero NetworkInfo has disallows maintenance mode.
 func (x NetworkInfo) MaintenanceModeAllowed() bool {
 	return x.configBool(configMaintenanceModeAllowed)
+}
+
+const configTombstoneLifetime = "TombstoneLifetime"
+
+// SetTombstoneLifetime sets the flag allowing nodes to go into maintenance mode.
+//
+// See also [NetworkInfo.TombstoneLifetime].
+func (x *NetworkInfo) SetTombstoneLifetime(v uint64) {
+	x.setConfigUint64(configTombstoneLifetime, v)
+}
+
+// TombstoneLifetime returns tombstone lifetime in seconds.
+//
+// Zero NetworkInfo has zero lifetime.
+// See also [NetworkInfo.SetTombstoneLifetime].
+func (x NetworkInfo) TombstoneLifetime() uint64 {
+	return x.configUint64(configTombstoneLifetime)
 }
