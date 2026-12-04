@@ -85,6 +85,14 @@ func (*mockClient) RemoveContainerAttribute(context.Context, client.RemoveContai
 	panic("unimplemented")
 }
 
+func (*mockClient) AddContainerAttribute(context.Context, neofscrypto.Signer, cid.ID, string, string, uint64, *client.AddContainerAttributeOptions) error {
+	panic("unimplemented")
+}
+
+func (*mockClient) DeleteContainerAttribute(context.Context, neofscrypto.Signer, cid.ID, string, uint64, *client.DeleteContainerAttributeOptions) error {
+	panic("unimplemented")
+}
+
 func (m *mockClient) NetworkInfo(_ context.Context, _ client.PrmNetworkInfo) (netmap.NetworkInfo, error) {
 	var ni netmap.NetworkInfo
 
