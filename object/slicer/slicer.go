@@ -170,6 +170,7 @@ func (x *Slicer) InitPut(ctx context.Context, attrs []object.Attribute) (*Payloa
 
 // Put works similar to [Slicer.Put], but allows flexible configuration of object header.
 // The method accepts [Options] for adjusting max object size, epoch, session token, etc.
+// Header version is kept if set, current SDK version is used otherwise.
 func Put(ctx context.Context, ow ObjectWriter, header object.Object, signer user.Signer, data io.Reader, opts Options) (oid.ID, error) {
 	return slice(ctx, ow, header, data, signer, opts)
 }
@@ -288,7 +289,9 @@ func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Objec
 
 	header.SetCreationEpoch(opts.currentNeoFSEpoch)
 	currentVersion := version.Current()
-	header.SetVersion(&currentVersion)
+	if header.Version() == nil {
+		header.SetVersion(&currentVersion)
+	}
 
 	var stubObject object.Object
 	stubObject.SetVersion(&currentVersion)
