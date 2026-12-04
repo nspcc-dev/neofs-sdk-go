@@ -9,6 +9,7 @@ Behaviour changes:
 Improvements:
 
 Bugs fixed:
+ * Double brackets in IPv6 endpoint addresses with no explicit port (#922)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

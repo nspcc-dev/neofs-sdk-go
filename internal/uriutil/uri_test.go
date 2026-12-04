@@ -16,16 +16,22 @@ func TestParseURI(t *testing.T) {
 		// no scheme (TCP)
 		{s: "127.0.0.1:8080", host: "127.0.0.1:8080", withTLS: false},
 		{s: "st1.storage.fs.neo.org:8080", host: "st1.storage.fs.neo.org:8080", withTLS: false},
+		{s: "[::1]:8080", host: "[::1]:8080", withTLS: false},
 		// with scheme and port
 		{s: "grpc://127.0.0.1:8080", host: "127.0.0.1:8080", withTLS: false},
 		{s: "grpc://st1.storage.fs.neo.org:8080", host: "st1.storage.fs.neo.org:8080", withTLS: false},
 		{s: "grpcs://127.0.0.1:8082", host: "127.0.0.1:8082", withTLS: true},
 		{s: "grpcs://st1.storage.fs.neo.org:8082", host: "st1.storage.fs.neo.org:8082", withTLS: true},
+		{s: "grpc://[::1]:8080", host: "[::1]:8080", withTLS: false},
+		{s: "grpcs://[::1]:8082", host: "[::1]:8082", withTLS: true},
 		// scheme without port defaults to port 80 (grpc) or 443 (grpcs)
 		{s: "grpc://127.0.0.1", host: "127.0.0.1:80", withTLS: false},
 		{s: "grpc://st1.storage.fs.neo.org", host: "st1.storage.fs.neo.org:80", withTLS: false},
 		{s: "grpcs://127.0.0.1", host: "127.0.0.1:443", withTLS: true},
 		{s: "grpcs://st1.storage.fs.neo.org", host: "st1.storage.fs.neo.org:443", withTLS: true},
+		{s: "grpc://[::1]", host: "[::1]:80", withTLS: false},
+		{s: "grpcs://[::1]", host: "[::1]:443", withTLS: true},
+		{s: "grpc://[2001:db8::1]", host: "[2001:db8::1]:80", withTLS: false},
 	} {
 		host, withTLS, err := uriutil.Parse(tc.s)
 		require.NoError(t, err, tc.s)
