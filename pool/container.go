@@ -104,3 +104,25 @@ func (p *Pool) RemoveContainerAttribute(ctx context.Context, prm client.RemoveCo
 
 	return c.RemoveContainerAttribute(ctx, prm, prmSig, opts)
 }
+
+// AddContainerAttribute selects a suitable connection from the pool and calls
+// [client.Client.AddContainerAttribute] on it.
+func (p *Pool) AddContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, value string, containerRevision uint64, opts *client.AddContainerAttributeOptions) error {
+	c, err := p.sdkClient()
+	if err != nil {
+		return err
+	}
+
+	return c.AddContainerAttribute(ctx, signer, cnr, attribute, value, containerRevision, opts)
+}
+
+// DeleteContainerAttribute selects a suitable connection from the pool and calls
+// [client.Client.DeleteContainerAttribute] on it.
+func (p *Pool) DeleteContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, containerRevision uint64, opts *client.DeleteContainerAttributeOptions) error {
+	c, err := p.sdkClient()
+	if err != nil {
+		return err
+	}
+
+	return c.DeleteContainerAttribute(ctx, signer, cnr, attribute, containerRevision, opts)
+}

@@ -68,6 +68,14 @@ func (noOtherClientCalls) RemoveContainerAttribute(context.Context, client.Remov
 	panic("must not be called")
 }
 
+func (noOtherClientCalls) AddContainerAttribute(context.Context, neofscrypto.Signer, cid.ID, string, string, uint64, *client.AddContainerAttributeOptions) error {
+	panic("must not be called")
+}
+
+func (noOtherClientCalls) DeleteContainerAttribute(context.Context, neofscrypto.Signer, cid.ID, string, uint64, *client.DeleteContainerAttributeOptions) error {
+	panic("must not be called")
+}
+
 func (noOtherClientCalls) NetworkInfo(context.Context, client.PrmNetworkInfo) (netmap.NetworkInfo, error) {
 	panic("must not be called")
 }
