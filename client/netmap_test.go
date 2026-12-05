@@ -487,7 +487,7 @@ func TestClient_EndpointInfo(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestGetNodeInfoServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
+		testContextErrors(t, newTestGetNodeInfoServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.EndpointInfo(ctx, anyValidOpts)
 			return err
 		})
@@ -607,7 +607,7 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestNetmapSnapshotServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
+		testContextErrors(t, newTestNetmapSnapshotServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.NetMapSnapshot(ctx, anyValidOpts)
 			return err
 		})
@@ -728,7 +728,7 @@ func TestClient_NetworkInfo(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestNetworkInfoServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
+		testContextErrors(t, newTestNetworkInfoServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.NetworkInfo(ctx, anyValidOpts)
 			return err
 		})

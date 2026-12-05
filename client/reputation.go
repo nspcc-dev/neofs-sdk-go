@@ -74,7 +74,7 @@ func (c *Client) AnnounceLocalTrust(ctx context.Context, epoch uint64, trusts []
 
 	resp, err := c.reputation.AnnounceLocalTrust(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -143,7 +143,7 @@ func (c *Client) AnnounceIntermediateTrust(ctx context.Context, epoch uint64, tr
 
 	resp, err := c.reputation.AnnounceIntermediateResult(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 

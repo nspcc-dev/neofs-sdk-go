@@ -105,7 +105,7 @@ func (c *Client) SessionCreate(ctx context.Context, signer user.Signer, prm PrmS
 
 	resp, err := c.session.Create(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return nil, err
 	}
 

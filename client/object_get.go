@@ -1011,7 +1011,7 @@ func (c *Client) ObjectHead(ctx context.Context, containerID cid.ID, objectID oi
 	var resp protoobject.HeadResponse
 	err = callUnary(ctx, c.conn, protoobject.ObjectService_Head_FullMethodName, reqBuffers, &resp)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return nil, err
 	}
 

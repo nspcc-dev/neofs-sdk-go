@@ -1088,7 +1088,6 @@ func testContextErrors[SRV any](
 	connect func(t testing.TB, srv any) *Client,
 	op func(context.Context, *Client) error,
 ) {
-	t.Skip("https://github.com/nspcc-dev/neofs-sdk-go/issues/624")
 	srv := newSrv()
 	c := connect(t, srv)
 	require.NoError(t, op(context.Background(), c))
