@@ -205,7 +205,7 @@ func (c *Client) ContainerPut(ctx context.Context, cont container.Container, sig
 
 	resp, err := c.container.Put(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return res, err
 	}
 
@@ -281,7 +281,7 @@ func (c *Client) ContainerGet(ctx context.Context, id cid.ID, prm PrmContainerGe
 
 	resp, err := c.container.Get(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return res, err
 	}
 
@@ -349,7 +349,7 @@ func (c *Client) ContainerList(ctx context.Context, ownerID user.ID, prm PrmCont
 
 	resp, err := c.container.List(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return nil, err
 	}
 
@@ -503,7 +503,7 @@ func (c *Client) ContainerDelete(ctx context.Context, id cid.ID, signer neofscry
 
 	resp, err := c.container.Delete(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -553,7 +553,7 @@ func (c *Client) ContainerEACL(ctx context.Context, id cid.ID, prm PrmContainerE
 
 	resp, err := c.container.GetExtendedACL(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return res, err
 	}
 
@@ -752,7 +752,7 @@ func (c *Client) ContainerSetEACL(ctx context.Context, table eacl.Table, signer 
 
 	resp, err := c.container.SetExtendedACL(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -913,7 +913,7 @@ func (c *Client) SetContainerAttribute(ctx context.Context, prm SetContainerAttr
 
 	resp, err := c.container.SetAttribute(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -1029,7 +1029,7 @@ func (c *Client) AddContainerAttribute(ctx context.Context, signer neofscrypto.S
 
 	resp, err := c.container.SetAttributeV2(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -1184,7 +1184,7 @@ func (c *Client) RemoveContainerAttribute(ctx context.Context, prm RemoveContain
 
 	resp, err := c.container.RemoveAttribute(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 
@@ -1278,7 +1278,7 @@ func (c *Client) DeleteContainerAttribute(ctx context.Context, signer neofscrypt
 
 	resp, err := c.container.RemoveAttributeV2(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return err
 	}
 

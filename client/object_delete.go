@@ -129,7 +129,7 @@ func (c *Client) ObjectDelete(ctx context.Context, containerID cid.ID, objectID 
 
 	resp, err := c.object.Delete(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return oid.ID{}, err
 	}
 
