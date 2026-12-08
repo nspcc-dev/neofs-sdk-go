@@ -85,6 +85,8 @@ func (p *Pool) ContainerSetEACL(ctx context.Context, table eacl.Table, signer us
 
 // SetContainerAttribute selects a suitable connection from the pool and calls
 // [client.Client.SetContainerAttribute] on it.
+//
+// Deprecated: use [Pool.AddContainerAttribute].
 func (p *Pool) SetContainerAttribute(ctx context.Context, prm client.SetContainerAttributeParameters, prmSig neofscrypto.Signature, opts client.SetContainerAttributeOptions) error {
 	c, err := p.sdkClient()
 	if err != nil {
@@ -96,6 +98,8 @@ func (p *Pool) SetContainerAttribute(ctx context.Context, prm client.SetContaine
 
 // RemoveContainerAttribute selects a suitable connection from the pool and calls
 // [client.Client.RemoveContainerAttribute] on it.
+//
+// Deprecated: use [Pool.DeleteContainerAttribute].
 func (p *Pool) RemoveContainerAttribute(ctx context.Context, prm client.RemoveContainerAttributeParameters, prmSig neofscrypto.Signature, opts client.RemoveContainerAttributeOptions) error {
 	c, err := p.sdkClient()
 	if err != nil {
@@ -103,4 +107,26 @@ func (p *Pool) RemoveContainerAttribute(ctx context.Context, prm client.RemoveCo
 	}
 
 	return c.RemoveContainerAttribute(ctx, prm, prmSig, opts)
+}
+
+// AddContainerAttribute selects a suitable connection from the pool and calls
+// [client.Client.AddContainerAttribute] on it.
+func (p *Pool) AddContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, value string, containerRevision uint64, opts *client.AddContainerAttributeOptions) error {
+	c, err := p.sdkClient()
+	if err != nil {
+		return err
+	}
+
+	return c.AddContainerAttribute(ctx, signer, cnr, attribute, value, containerRevision, opts)
+}
+
+// DeleteContainerAttribute selects a suitable connection from the pool and calls
+// [client.Client.DeleteContainerAttribute] on it.
+func (p *Pool) DeleteContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, containerRevision uint64, opts *client.DeleteContainerAttributeOptions) error {
+	c, err := p.sdkClient()
+	if err != nil {
+		return err
+	}
+
+	return c.DeleteContainerAttribute(ctx, signer, cnr, attribute, containerRevision, opts)
 }

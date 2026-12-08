@@ -48,6 +48,8 @@ type sdkClientInterface interface {
 	ContainerSetEACL(ctx context.Context, table eacl.Table, signer user.Signer, prm sdkClient.PrmContainerSetEACL) error
 	SetContainerAttribute(ctx context.Context, prm sdkClient.SetContainerAttributeParameters, prmSig neofscrypto.Signature, opts sdkClient.SetContainerAttributeOptions) error
 	RemoveContainerAttribute(ctx context.Context, prm sdkClient.RemoveContainerAttributeParameters, prmSig neofscrypto.Signature, opts sdkClient.RemoveContainerAttributeOptions) error
+	AddContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, value string, containerRevision uint64, opts *sdkClient.AddContainerAttributeOptions) error
+	DeleteContainerAttribute(ctx context.Context, signer neofscrypto.Signer, cnr cid.ID, attribute string, containerRevision uint64, opts *sdkClient.DeleteContainerAttributeOptions) error
 
 	NetworkInfo(ctx context.Context, prm sdkClient.PrmNetworkInfo) (netmap.NetworkInfo, error)
 	NetMapSnapshot(ctx context.Context, prm sdkClient.PrmNetMapSnapshot) (netmap.NetMap, error)
