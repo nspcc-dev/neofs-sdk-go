@@ -323,7 +323,6 @@ func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Objec
 
 	res.payloadBuffer = opts.payloadBuffer
 	res.rootMeta.reset()
-	res.metaWriter = &res.rootMeta
 
 	return res, nil
 }
@@ -348,8 +347,6 @@ type PayloadWriter struct {
 	payloadSizeLimit uint64
 	payloadSizeFixed bool
 	payloadSize      uint64
-
-	metaWriter io.Writer
 
 	withSplit   bool
 	firstObject *oid.ID
@@ -383,10 +380,7 @@ func (x *PayloadWriter) Write(chunk []byte) (int, error) {
 
 	if buffered+uint64(len(chunk)) <= x.payloadSizeLimit {
 		// buffer data to produce as few objects as possible for better storage efficiency
-		_, err := x.metaWriter.Write(chunk)
-		if err != nil {
-			return 0, err
-		}
+		x.accumulateNextPayloadChunk(chunk)
 
 		var n int
 		payloadBufferLen := uint64(len(x.payloadBuffer))
@@ -422,10 +416,8 @@ func (x *PayloadWriter) Write(chunk []byte) (int, error) {
 
 	// at this point there is enough data to flush the buffer by sending the next
 	n := int(x.payloadSizeLimit - buffered)
-	_, err := x.metaWriter.Write(chunk[:n])
-	if err != nil {
-		return 0, err
-	}
+
+	x.accumulateNextPayloadChunk(chunk[:n])
 
 	payloadBuffers := make([][]byte, 0, 3)
 	if buffered > 0 {
@@ -453,8 +445,6 @@ func (x *PayloadWriter) Write(chunk []byte) (int, error) {
 		if err != nil {
 			return n, fmt.Errorf("write 1st child: %w", err)
 		}
-
-		x.metaWriter = io.MultiWriter(&x.rootMeta, &x.childMeta)
 	} else {
 		err := x.writeIntermediateChild(x.ctx, x.childMeta, payloadBuffers)
 		if err != nil {
@@ -755,9 +745,11 @@ func newDynamicObjectMetadata() dynamicObjectMetadata {
 	return m
 }
 
-func (x *dynamicObjectMetadata) Write(chunk []byte) (int, error) {
-	x.accumulateNextPayloadChunk(chunk)
-	return len(chunk), nil
+func (x *PayloadWriter) accumulateNextPayloadChunk(chunk []byte) {
+	x.rootMeta.accumulateNextPayloadChunk(chunk)
+	if x.withSplit {
+		x.childMeta.accumulateNextPayloadChunk(chunk)
+	}
 }
 
 // accumulateNextPayloadChunk handles the next payload chunk and updates the
