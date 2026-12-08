@@ -73,7 +73,7 @@ func (c *Client) BalanceGet(ctx context.Context, prm PrmBalanceGet) (accounting.
 
 	resp, err := c.accounting.Balance(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return res, err
 	}
 

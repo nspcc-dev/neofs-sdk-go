@@ -91,7 +91,7 @@ func (c *Client) EndpointInfo(ctx context.Context, prm PrmEndpointInfo) (*ResEnd
 
 	resp, err := c.netmap.LocalNodeInfo(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return nil, err
 	}
 
@@ -191,7 +191,7 @@ func (c *Client) NetworkInfo(ctx context.Context, prm PrmNetworkInfo) (netmap.Ne
 
 	resp, err := c.netmap.NetworkInfo(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return res, err
 	}
 
@@ -263,7 +263,7 @@ func (c *Client) NetMapSnapshot(ctx context.Context, _ PrmNetMapSnapshot) (netma
 
 	resp, err := c.netmap.NetmapSnapshot(ctx, req)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return netmap.NetMap{}, err
 	}
 

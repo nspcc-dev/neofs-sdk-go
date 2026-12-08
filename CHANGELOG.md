@@ -9,6 +9,7 @@ Behaviour changes:
 Improvements:
 
 Bugs fixed:
+ * Context errors of unary client RPCs not matching context.Canceled/DeadlineExceeded (#923)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

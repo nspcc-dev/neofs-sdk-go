@@ -256,7 +256,7 @@ func (c *Client) SearchObjects(ctx context.Context, cnr cid.ID, filters object.S
 	var resp protoobject.SearchV2Response
 	err = callUnary(ctx, c.conn, protoobject.ObjectService_SearchV2_FullMethodName, reqBuffers, &resp)
 	if err != nil {
-		err = rpcErr(err)
+		err = rpcErr(ctx, err)
 		return nil, "", err
 	}
 
