@@ -584,7 +584,6 @@ func (x *PayloadWriter) writeLastChild(ctx context.Context, meta dynamicObjectMe
 
 func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetadata, payloadBuffers [][]byte, last bool) error {
 	obj := *x.stubObject
-	obj.SetSplitID(nil)
 	obj.ResetPreviousID()
 	obj.SetParent(nil)
 	obj.ResetParentID()
