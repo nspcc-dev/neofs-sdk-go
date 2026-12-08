@@ -85,6 +85,8 @@ func (p *Pool) ContainerSetEACL(ctx context.Context, table eacl.Table, signer us
 
 // SetContainerAttribute selects a suitable connection from the pool and calls
 // [client.Client.SetContainerAttribute] on it.
+//
+// Deprecated: use [Pool.AddContainerAttribute].
 func (p *Pool) SetContainerAttribute(ctx context.Context, prm client.SetContainerAttributeParameters, prmSig neofscrypto.Signature, opts client.SetContainerAttributeOptions) error {
 	c, err := p.sdkClient()
 	if err != nil {
@@ -96,6 +98,8 @@ func (p *Pool) SetContainerAttribute(ctx context.Context, prm client.SetContaine
 
 // RemoveContainerAttribute selects a suitable connection from the pool and calls
 // [client.Client.RemoveContainerAttribute] on it.
+//
+// Deprecated: use [Pool.DeleteContainerAttribute].
 func (p *Pool) RemoveContainerAttribute(ctx context.Context, prm client.RemoveContainerAttributeParameters, prmSig neofscrypto.Signature, opts client.RemoveContainerAttributeOptions) error {
 	c, err := p.sdkClient()
 	if err != nil {
