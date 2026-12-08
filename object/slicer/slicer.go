@@ -307,11 +307,6 @@ func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Objec
 		headerObject:       header,
 		stream:             ow,
 		signer:             signer,
-		container:          containerID,
-		owner:              owner,
-		currentEpoch:       opts.currentNeoFSEpoch,
-		sessionToken:       opts.sessionToken,
-		sessionTokenV2:     opts.sessionTokenV2,
 		rootMeta:           newDynamicObjectMetadata(),
 		childMeta:          newDynamicObjectMetadata(),
 		payloadSizeLimit:   childPayloadSizeLimit(opts),
@@ -341,12 +336,7 @@ type PayloadWriter struct {
 	rootID       oid.ID
 	headerObject object.Object
 
-	signer         user.Signer
-	container      cid.ID
-	owner          user.ID
-	currentEpoch   uint64
-	sessionToken   *session.Object
-	sessionTokenV2 *sessionv2.Token
+	signer user.Signer
 
 	payloadBuffer      []byte
 	extraPayloadBuffer []byte
