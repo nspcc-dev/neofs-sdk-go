@@ -194,6 +194,14 @@ type testNetmapSnapshotServer struct {
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestNetmapSnapshotServer() *testNetmapSnapshotServer { return new(testNetmapSnapshotServer) }
 
+// newTestNetmapSnapshotServerUnsigned is the same newTestNetmapSnapshotServer but
+// requires requests to be unsigned.
+func newTestNetmapSnapshotServerUnsigned() *testNetmapSnapshotServer {
+	srv := newTestNetmapSnapshotServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
+
 // makes the server to always respond with the given network map. By default,
 // any valid network map is returned.
 //
@@ -260,6 +268,14 @@ type testGetNetworkInfoServer struct {
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestNetworkInfoServer() *testGetNetworkInfoServer { return new(testGetNetworkInfoServer) }
 
+// newTestNetworkInfoServerUnsigned is the same newTestNetworkInfoServer but
+// requires requests to be unsigned.
+func newTestNetworkInfoServerUnsigned() *testGetNetworkInfoServer {
+	srv := newTestNetworkInfoServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
+
 func (x *testGetNetworkInfoServer) verifyRequest(req *protonetmap.NetworkInfoRequest) error {
 	if err := x.testCommonUnaryServerSettings.verifyRequest(req); err != nil {
 		return err
@@ -319,6 +335,14 @@ type testGetNodeInfoServer struct {
 // only. Default implementation performs common verification of any request, and
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestGetNodeInfoServer() *testGetNodeInfoServer { return new(testGetNodeInfoServer) }
+
+// newTestGetNodeInfoServerUnsigned is the same newTestGetNodeInfoServer but
+// requires requests to be unsigned.
+func newTestGetNodeInfoServerUnsigned() *testGetNodeInfoServer {
+	srv := newTestGetNodeInfoServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
 
 // makes the server to always respond with the given node public key. By
 // default, any valid key is returned.
@@ -392,12 +416,24 @@ func TestClient_EndpointInfo(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestGetNodeInfoServer()
-				c := newTestNetmapClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestGetNodeInfoServerUnsigned()
+					c := newTestNetmapClient(t, srv)
 
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.EndpointInfo(ctx, PrmEndpointInfo{})
-				require.NoError(t, err)
+					_, err := c.EndpointInfo(ctx, anyValidOpts)
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestGetNodeInfoServer()
+					srv.checkRequestAPIVersion(v228)
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultNetmapServiceDesc(t, srv))
+
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.EndpointInfo(ctx, anyValidOpts)
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -411,7 +447,7 @@ func TestClient_EndpointInfo(t *testing.T) {
 						{name: "full", body: validFullNodeInfoResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestGetNodeInfoServer()
+							srv := newTestGetNodeInfoServerUnsigned()
 							c := newTestNetmapClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -424,7 +460,7 @@ func TestClient_EndpointInfo(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestGetNodeInfoServer, newTestNetmapClient, func(c *Client) error {
+					testStatusResponses(t, newTestGetNodeInfoServerUnsigned, newTestNetmapClient, func(c *Client) error {
 						_, err := c.EndpointInfo(ctx, anyValidOpts)
 						return err
 					})
@@ -478,7 +514,7 @@ func TestClient_EndpointInfo(t *testing.T) {
 						tcs = append(tcs, testcase{name: tc.name, body: body, assertErr: tc.assertErr})
 					}
 
-					testInvalidResponseBodies(t, newTestGetNodeInfoServer, newTestNetmapClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestGetNodeInfoServerUnsigned, newTestNetmapClient, tcs, func(c *Client) error {
 						_, err := c.EndpointInfo(ctx, anyValidOpts)
 						return err
 					})
@@ -487,26 +523,20 @@ func TestClient_EndpointInfo(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestGetNodeInfoServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
-			_, err := c.EndpointInfo(ctx, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestGetNodeInfoServerUnsigned, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.EndpointInfo(ctx, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestGetNodeInfoServer, newTestNetmapClient, func(c *Client) error {
+		testTransportFailure(t, newTestGetNodeInfoServerUnsigned, newTestNetmapClient, func(c *Client) error {
 			_, err := c.EndpointInfo(ctx, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestGetNodeInfoServer, newDefaultNetmapServiceDesc, stat.MethodEndpointInfo,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestGetNodeInfoServerUnsigned, newDefaultNetmapServiceDesc, stat.MethodEndpointInfo,
+			true, nil, func(c *Client) error {
 				_, err := c.EndpointInfo(ctx, anyValidOpts)
 				return err
 			},
@@ -526,12 +556,24 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestNetmapSnapshotServer()
-				c := newTestNetmapClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestNetmapSnapshotServerUnsigned()
+					c := newTestNetmapClient(t, srv)
 
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.NetMapSnapshot(ctx, PrmNetMapSnapshot{})
-				require.NoError(t, err)
+					_, err := c.NetMapSnapshot(ctx, anyValidOpts)
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestNetmapSnapshotServer()
+					srv.checkRequestAPIVersion(v228)
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultNetmapServiceDesc(t, srv))
+
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.NetMapSnapshot(ctx, PrmNetMapSnapshot{})
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -545,7 +587,7 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 						{name: "full", body: validFullNetmapResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestNetmapSnapshotServer()
+							srv := newTestNetmapSnapshotServerUnsigned()
 							c := newTestNetmapClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -556,7 +598,7 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestNetmapSnapshotServer, newTestNetmapClient, func(c *Client) error {
+					testStatusResponses(t, newTestNetmapSnapshotServerUnsigned, newTestNetmapClient, func(c *Client) error {
 						_, err := c.NetMapSnapshot(ctx, anyValidOpts)
 						return err
 					})
@@ -598,7 +640,7 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 						})
 					}
 
-					testInvalidResponseBodies(t, newTestNetmapSnapshotServer, newTestNetmapClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestNetmapSnapshotServerUnsigned, newTestNetmapClient, tcs, func(c *Client) error {
 						_, err := c.NetMapSnapshot(ctx, anyValidOpts)
 						return err
 					})
@@ -607,13 +649,7 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestNetmapSnapshotServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
-			_, err := c.NetMapSnapshot(ctx, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestNetmapSnapshotServerUnsigned, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.NetMapSnapshot(ctx, anyValidOpts)
 			return err
 		})
@@ -626,8 +662,8 @@ func TestClient_NetMapSnapshot(t *testing.T) {
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestNetmapSnapshotServer, newDefaultNetmapServiceDesc, stat.MethodNetMapSnapshot,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestNetmapSnapshotServerUnsigned, newDefaultNetmapServiceDesc, stat.MethodNetMapSnapshot,
+			true, nil, func(c *Client) error {
 				_, err := c.NetMapSnapshot(ctx, anyValidOpts)
 				return err
 			},
@@ -647,12 +683,24 @@ func TestClient_NetworkInfo(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestNetworkInfoServer()
-				c := newTestNetmapClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestNetworkInfoServerUnsigned()
+					c := newTestNetmapClient(t, srv)
 
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.NetworkInfo(ctx, anyValidOpts)
-				require.NoError(t, err)
+					_, err := c.NetworkInfo(ctx, anyValidOpts)
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestNetworkInfoServer()
+					srv.checkRequestAPIVersion(v228)
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultNetmapServiceDesc(t, srv))
+
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.NetworkInfo(ctx, anyValidOpts)
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -666,7 +714,7 @@ func TestClient_NetworkInfo(t *testing.T) {
 						{name: "full", body: validFullNetInfoResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestNetworkInfoServer()
+							srv := newTestNetworkInfoServerUnsigned()
 							c := newTestNetmapClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -677,7 +725,7 @@ func TestClient_NetworkInfo(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestNetworkInfoServer, newTestNetmapClient, func(c *Client) error {
+					testStatusResponses(t, newTestNetworkInfoServerUnsigned, newTestNetmapClient, func(c *Client) error {
 						_, err := c.NetworkInfo(ctx, anyValidOpts)
 						return err
 					})
@@ -719,7 +767,7 @@ func TestClient_NetworkInfo(t *testing.T) {
 						})
 					}
 
-					testInvalidResponseBodies(t, newTestNetworkInfoServer, newTestNetmapClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestNetworkInfoServerUnsigned, newTestNetmapClient, tcs, func(c *Client) error {
 						_, err := c.NetworkInfo(ctx, anyValidOpts)
 						return err
 					})
@@ -728,26 +776,20 @@ func TestClient_NetworkInfo(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestNetworkInfoServer, newTestNetmapClient, func(ctx context.Context, c *Client) error {
-			_, err := c.NetworkInfo(ctx, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestNetworkInfoServerUnsigned, newTestNetmapClient, func(ctx context.Context, c *Client) error {
 			_, err := c.NetworkInfo(ctx, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestNetworkInfoServer, newTestNetmapClient, func(c *Client) error {
+		testTransportFailure(t, newTestNetworkInfoServerUnsigned, newTestNetmapClient, func(c *Client) error {
 			_, err := c.NetworkInfo(ctx, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestNetworkInfoServer, newDefaultNetmapServiceDesc, stat.MethodNetworkInfo,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestNetworkInfoServerUnsigned, newDefaultNetmapServiceDesc, stat.MethodNetworkInfo,
+			true, nil, func(c *Client) error {
 				_, err := c.NetworkInfo(ctx, anyValidOpts)
 				return err
 			},

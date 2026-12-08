@@ -62,13 +62,14 @@ func (c *Client) BalanceGet(ctx context.Context, prm PrmBalanceGet) (accounting.
 
 	var res accounting.Decimal
 
-	reqMemBuf := defaultRequestBufferPool.Get()
-
-	req.VerifyHeader, err = neofscrypto.SignRequest[*protoaccounting.BalanceRequest_Body](c.prm.signer, req, c.netMagic, protoaccounting.AccountingService_Balance_FullMethodName, reqMemBuf.SliceBuffer)
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return res, err
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
+		req.VerifyHeader, err = neofscrypto.SignRequest[*protoaccounting.BalanceRequest_Body](c.prm.signer, req, c.netMagic, protoaccounting.AccountingService_Balance_FullMethodName, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return res, err
+		}
 	}
 
 	resp, err := c.accounting.Balance(ctx, req)

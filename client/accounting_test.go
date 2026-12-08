@@ -46,6 +46,14 @@ type testGetBalanceServer struct {
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestGetBalanceServer() *testGetBalanceServer { return new(testGetBalanceServer) }
 
+// newTestGetBalanceServerUnsigned is the same newTestGetBalanceServer but
+// requires requests to be unsigned.
+func newTestGetBalanceServerUnsigned() *testGetBalanceServer {
+	srv := newTestGetBalanceServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
+
 // makes the server to assert that any request is for the given
 // account. By default, any account is accepted.
 func (x *testGetBalanceServer) checkRequestAccount(acc user.ID) {
@@ -130,16 +138,33 @@ func TestClient_BalanceGet(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestGetBalanceServer()
-				c := newTestAccountingClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestGetBalanceServerUnsigned()
+					c := newTestAccountingClient(t, srv)
 
-				var prm PrmBalanceGet
-				prm.SetAccount(anyUsr)
+					var prm PrmBalanceGet
+					prm.SetAccount(anyUsr)
 
-				srv.checkRequestAccount(anyUsr)
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.BalanceGet(ctx, prm)
-				require.NoError(t, err)
+					srv.checkRequestAccount(anyUsr)
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.BalanceGet(ctx, prm)
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestGetBalanceServer()
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultAccountingService(t, srv))
+					srv.checkRequestAPIVersion(v228)
+
+					var prm PrmBalanceGet
+					prm.SetAccount(anyUsr)
+
+					srv.checkRequestAccount(anyUsr)
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.BalanceGet(ctx, prm)
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -153,7 +178,7 @@ func TestClient_BalanceGet(t *testing.T) {
 						{name: "full", body: validFullBalanceResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestGetBalanceServer()
+							srv := newTestGetBalanceServerUnsigned()
 							c := newTestAccountingClient(t, srv)
 
 							var prm PrmBalanceGet
@@ -167,7 +192,7 @@ func TestClient_BalanceGet(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestGetBalanceServer, newTestAccountingClient, func(c *Client) error {
+					testStatusResponses(t, newTestGetBalanceServerUnsigned, newTestAccountingClient, func(c *Client) error {
 						_, err := c.BalanceGet(ctx, anyValidPrm)
 						return err
 					})
@@ -194,7 +219,7 @@ func TestClient_BalanceGet(t *testing.T) {
 							}},
 					}
 
-					testInvalidResponseBodies(t, newTestGetBalanceServer, newTestAccountingClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestGetBalanceServerUnsigned, newTestAccountingClient, tcs, func(c *Client) error {
 						_, err := c.BalanceGet(ctx, anyValidPrm)
 						return err
 					})
@@ -203,26 +228,20 @@ func TestClient_BalanceGet(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestGetBalanceServer, newTestAccountingClient, func(ctx context.Context, c *Client) error {
-			_, err := c.BalanceGet(ctx, anyValidPrm)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestGetBalanceServerUnsigned, newTestAccountingClient, func(ctx context.Context, c *Client) error {
 			_, err := c.BalanceGet(ctx, anyValidPrm)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestGetBalanceServer, newTestAccountingClient, func(c *Client) error {
+		testTransportFailure(t, newTestGetBalanceServerUnsigned, newTestAccountingClient, func(c *Client) error {
 			_, err := c.BalanceGet(ctx, anyValidPrm)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestGetBalanceServer, newDefaultAccountingService, stat.MethodBalanceGet,
-			false,
+		testStatistic(t, newTestGetBalanceServerUnsigned, newDefaultAccountingService, stat.MethodBalanceGet,
+			true,
 			[]testedClientOp{func(c *Client) error {
 				_, err := c.BalanceGet(ctx, PrmBalanceGet{})
 				return err
