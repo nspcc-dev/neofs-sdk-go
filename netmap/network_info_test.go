@@ -25,6 +25,7 @@ const (
 	anyValidMaintenanceModeAllowed = true
 	anyValidMaxObjectSize          = uint64(1434410563277613155)
 	anyValidWithdrawalFee          = uint64(4895019021563966975)
+	anyValidTombstoneLifetime      = uint64(3457257286376234288)
 )
 
 var (
@@ -40,6 +41,7 @@ var (
 	anyValidBinMaintenanceModeAllowed = []byte{1}
 	anyValidBinMaxObjectSize          = []byte{99, 232, 58, 182, 206, 12, 232, 19}
 	anyValidBinWithdrawalFee          = []byte{255, 181, 25, 125, 221, 153, 238, 67}
+	anyValidBinTombstoneLifetime      = []byte{48, 29, 150, 67, 47, 165, 250, 47}
 )
 
 // set by init.
@@ -64,11 +66,12 @@ func init() {
 	validNetworkInfo.AllowMaintenanceMode()
 	validNetworkInfo.SetMaxObjectSize(anyValidMaxObjectSize)
 	validNetworkInfo.SetWithdrawalFee(anyValidWithdrawalFee)
+	validNetworkInfo.SetTombstoneLifetime(anyValidTombstoneLifetime)
 }
 
 var validBinNetworkInfo = []byte{
 	8, 160, 210, 220, 139, 145, 254, 176, 200, 141, 1, 16, 143, 212, 185, 192, 185, 133, 177, 169, 61, 24, 224, 139, 151, 255,
-	197, 206, 173, 236, 91, 34, 239, 2, 10, 8, 10, 2, 107, 49, 18, 2, 118, 49, 10, 8, 10, 2, 107, 50, 18, 2, 118, 50, 10, 20,
+	197, 206, 173, 236, 91, 34, 142, 3, 10, 8, 10, 2, 107, 49, 18, 2, 118, 49, 10, 8, 10, 2, 107, 50, 18, 2, 118, 50, 10, 20,
 	10, 8, 65, 117, 100, 105, 116, 70, 101, 101, 18, 8, 227, 131, 28, 9, 189, 128, 24, 6, 10, 27, 10, 15, 66, 97, 115, 105, 99, 73,
 	110, 99, 111, 109, 101, 82, 97, 116, 101, 18, 8, 104, 130, 96, 83, 33, 0, 37, 245, 10, 29, 10, 17, 67, 111, 110, 116, 97, 105, 110,
 	101, 114, 65, 108, 105, 97, 115, 70, 101, 101, 18, 8, 26, 4, 8, 97, 213, 193, 193, 115, 10, 24, 10, 12, 67, 111, 110, 116, 97, 105,
@@ -80,7 +83,8 @@ var validBinNetworkInfo = []byte{
 	101, 114, 82, 105, 110, 103, 67, 97, 110, 100, 105, 100, 97, 116, 101, 70, 101, 101, 18, 8, 242, 109, 185, 165, 91, 239, 14, 144,
 	10, 27, 10, 22, 77, 97, 105, 110, 116, 101, 110, 97, 110, 99, 101, 77, 111, 100, 101, 65, 108, 108, 111, 119, 101, 100, 18, 1, 1, 10,
 	25, 10, 13, 77, 97, 120, 79, 98, 106, 101, 99, 116, 83, 105, 122, 101, 18, 8, 99, 232, 58, 182, 206, 12, 232, 19, 10, 23,
-	10, 11, 87, 105, 116, 104, 100, 114, 97, 119, 70, 101, 101, 18, 8, 255, 181, 25, 125, 221, 153, 238, 67, 40, 149, 164, 203, 189, 221,
+	10, 11, 87, 105, 116, 104, 100, 114, 97, 119, 70, 101, 101, 18, 8, 255, 181, 25, 125, 221, 153, 238, 67, 10, 29, 10, 17, 84, 111, 109,
+	98, 115, 116, 111, 110, 101, 76, 105, 102, 101, 116, 105, 109, 101, 18, 8, 48, 29, 150, 67, 47, 165, 250, 47, 40, 149, 164, 203, 189, 221,
 	225, 241, 212, 237, 1,
 }
 
@@ -262,6 +266,10 @@ func TestNetworkInfo_AllowMaintenanceMode(t *testing.T) {
 	require.True(t, x.MaintenanceModeAllowed())
 }
 
+func TestNetworkInfo_SetTombstoneLifetime(t *testing.T) {
+	testConfigValue(t, netmap.NetworkInfo.TombstoneLifetime, (*netmap.NetworkInfo).SetTombstoneLifetime, 1, 2)
+}
+
 func setNetworkPrms[T string | []byte](ni *protonetmap.NetworkInfo, els ...T) {
 	if len(els)%2 != 0 {
 		panic("must be even")
@@ -297,6 +305,7 @@ func TestNetworkInfo_FromProtoMessage(t *testing.T) {
 				{Key: []byte("MaintenanceModeAllowed"), Value: anyValidBinMaintenanceModeAllowed},
 				{Key: []byte("MaxObjectSize"), Value: anyValidBinMaxObjectSize},
 				{Key: []byte("WithdrawFee"), Value: anyValidBinWithdrawalFee},
+				{Key: []byte("TombstoneLifetime"), Value: anyValidBinTombstoneLifetime},
 			},
 		},
 	}
@@ -320,6 +329,7 @@ func TestNetworkInfo_FromProtoMessage(t *testing.T) {
 	require.Equal(t, anyValidMaintenanceModeAllowed, val.MaintenanceModeAllowed())
 	require.Equal(t, anyValidMaxObjectSize, val.MaxObjectSize())
 	require.Equal(t, anyValidWithdrawalFee, val.WithdrawalFee())
+	require.Equal(t, anyValidTombstoneLifetime, val.TombstoneLifetime())
 
 	// reset optional fields
 	m.NetworkConfig.Parameters = m.NetworkConfig.Parameters[:1]
@@ -346,6 +356,7 @@ func TestNetworkInfo_FromProtoMessage(t *testing.T) {
 	require.Zero(t, val2.MaintenanceModeAllowed())
 	require.Zero(t, val2.MaxObjectSize())
 	require.Zero(t, val2.WithdrawalFee())
+	require.Zero(t, val2.TombstoneLifetime())
 
 	t.Run("invalid", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -402,6 +413,8 @@ func TestNetworkInfo_FromProtoMessage(t *testing.T) {
 				corrupt: func(m *protonetmap.NetworkInfo) { setNetworkPrms(m, []byte("MaxObjectSize"), make([]byte, 9)) }},
 			{name: "netconfig/prms/withdrawal fee/overflow", err: "invalid WithdrawFee parameter: invalid uint64 parameter length 9",
 				corrupt: func(m *protonetmap.NetworkInfo) { setNetworkPrms(m, []byte("WithdrawFee"), make([]byte, 9)) }},
+			{name: "netconfig/prms/withdrawal fee/overflow", err: "invalid TombstoneLifetime parameter: invalid uint64 parameter length 9",
+				corrupt: func(m *protonetmap.NetworkInfo) { setNetworkPrms(m, []byte("TombstoneLifetime"), make([]byte, 9)) }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				st := val
@@ -430,7 +443,7 @@ func TestNetworkInfo_ProtoMessage(t *testing.T) {
 	require.Equal(t, anyValidMSPerBlock, m.GetMsPerBlock())
 	mc := m.GetNetworkConfig()
 	require.NotNil(t, mc)
-	require.Len(t, mc.Parameters, 14)
+	require.Len(t, mc.Parameters, 15)
 	for i, pair := range [][2]any{
 		{"k1", "v1"},
 		{"k2", "v2"},
@@ -446,6 +459,7 @@ func TestNetworkInfo_ProtoMessage(t *testing.T) {
 		{"MaintenanceModeAllowed", anyValidBinMaintenanceModeAllowed},
 		{"MaxObjectSize", anyValidBinMaxObjectSize},
 		{"WithdrawFee", anyValidBinWithdrawalFee},
+		{"TombstoneLifetime", anyValidBinTombstoneLifetime},
 	} {
 		require.EqualValues(t, pair[0], mc.Parameters[i].Key)
 		require.EqualValues(t, pair[1], mc.Parameters[i].Value)
@@ -514,6 +528,8 @@ func TestNetworkInfo_Unmarshal(t *testing.T) {
 					0, 0, 0, 0}},
 			{name: "netconfig/prms/withdrawal fee/overflow", err: "invalid WithdrawFee parameter: invalid uint64 parameter length 9",
 				b: []byte{34, 26, 10, 24, 10, 11, 87, 105, 116, 104, 100, 114, 97, 119, 70, 101, 101, 18, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+			{name: "netconfig/prms/withdrawal fee/overflow", err: "invalid TombstoneLifetime parameter: invalid uint64 parameter length 9",
+				b: []byte{34, 32, 10, 30, 10, 17, 84, 111, 109, 98, 115, 116, 111, 110, 101, 76, 105, 102, 101, 116, 105, 109, 101, 18, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				require.EqualError(t, new(netmap.NetworkInfo).Unmarshal(tc.b), tc.err)
@@ -542,6 +558,7 @@ func TestNetworkInfo_Unmarshal(t *testing.T) {
 	require.Zero(t, val.MaxObjectSize())
 	require.Zero(t, val.WithdrawalFee())
 	require.Zero(t, val.NetmapVersion())
+	require.Zero(t, val.TombstoneLifetime())
 
 	// filled
 	require.NoError(t, val.Unmarshal(validBinNetworkInfo))

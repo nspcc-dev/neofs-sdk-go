@@ -93,7 +93,8 @@ func (x *NetworkInfo) fromProtoMessage(m *protonetmap.NetworkInfo, checkFieldPre
 			configEpochDuration,
 			configIRCandidateFee,
 			configMaxObjSize,
-			configWithdrawalFee:
+			configWithdrawalFee,
+			configTombstoneLifetime:
 			_, err = decodeConfigValueUint64(prm.GetValue())
 		case configHomomorphicHashingDisabled,
 			configMaintenanceModeAllowed:
@@ -282,7 +283,8 @@ func (x NetworkInfo) RawNetworkParameters() iter.Seq2[string, []byte] {
 				configMaxObjSize,
 				configWithdrawalFee,
 				configHomomorphicHashingDisabled,
-				configMaintenanceModeAllowed:
+				configMaintenanceModeAllowed,
+				configTombstoneLifetime:
 			}
 		}
 	}
@@ -578,4 +580,21 @@ func (x *NetworkInfo) AllowMaintenanceMode() {
 // Zero NetworkInfo has disallows maintenance mode.
 func (x NetworkInfo) MaintenanceModeAllowed() bool {
 	return x.configBool(configMaintenanceModeAllowed)
+}
+
+const configTombstoneLifetime = "TombstoneLifetime"
+
+// SetTombstoneLifetime sets default tombstone lifetime in seconds.
+//
+// See also [NetworkInfo.TombstoneLifetime].
+func (x *NetworkInfo) SetTombstoneLifetime(v uint64) {
+	x.setConfigUint64(configTombstoneLifetime, v)
+}
+
+// TombstoneLifetime returns tombstone lifetime in seconds.
+//
+// Zero NetworkInfo has zero lifetime.
+// See also [NetworkInfo.SetTombstoneLifetime].
+func (x NetworkInfo) TombstoneLifetime() uint64 {
+	return x.configUint64(configTombstoneLifetime)
 }
