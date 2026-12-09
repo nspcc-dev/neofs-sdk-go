@@ -479,13 +479,15 @@ func (x *PayloadWriter) Write(chunk []byte) (int, error) {
 	return n + n2, err
 }
 
-// ReadFrom reads r until EOF as the next chunks of the object data. Returns the number of successfully
-// processed bytes. When the data is over, the PayloadWriter should be closed.
+// ReadFrom reads r until EOF as the next chunks of the object data. Returns the number of bytes read
+// from r regardless of whether they have been processed. If r fails, its error is returned, and the
+// data read along with the failure is not processed. When the data is over, the PayloadWriter should
+// be closed.
 // ReadFrom implements [io.ReaderFrom].
 func (x *PayloadWriter) ReadFrom(r io.Reader) (int64, error) {
 	var (
-		writtenBytes int64
-		buf          []byte
+		readBytes int64
+		buf       []byte
 	)
 
 	for {
@@ -521,21 +523,22 @@ func (x *PayloadWriter) ReadFrom(r io.Reader) (int64, error) {
 		}
 
 		actualRead, err := r.Read(buf)
+		// according to io.ReaderFrom, the read data is counted regardless of what
+		// happens to it next
+		readBytes += int64(actualRead)
+		if err != nil && !errors.Is(err, io.EOF) {
+			// the payload cannot be completed, so there is no point in processing the
+			// data read along with the failure
+			return readBytes, fmt.Errorf("read payload chunk: %w", err)
+		}
 		if actualRead > 0 {
-			actualWrite, writeErr := x.Write(buf[:actualRead])
-			writtenBytes += int64(actualWrite)
-
-			if writeErr != nil {
-				return writtenBytes, writeErr
+			if _, writeErr := x.Write(buf[:actualRead]); writeErr != nil {
+				return readBytes, writeErr
 			}
 		}
 
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return writtenBytes, nil
-			}
-
-			return writtenBytes, fmt.Errorf("read payload chunk: %w", err)
+		if err != nil { // io.EOF, others are handled above
+			return readBytes, nil
 		}
 	}
 }

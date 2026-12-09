@@ -1277,6 +1277,37 @@ func TestPayloadWriter_ReadFrom(t *testing.T) {
 		require.ErrorIs(t, err, readErr)
 		require.EqualValues(t, len(in.payload), n)
 	})
+
+	t.Run("reader failure along with data", func(t *testing.T) {
+		// the data coming with the failure crosses the split boundary, so its
+		// processing would write the 1st child
+		const limit = 1 << 10
+		in, opts := randomInput(limit+1, limit)
+
+		var hdr object.Object
+		hdr.SetContainerID(in.container)
+		hdr.SetOwner(in.owner)
+
+		readErr := errors.New("test read failure")
+
+		w, err := slicer.InitPut(ctx, failingObjectWriter{discardObject{opts: opts}}, hdr, in.signer, opts)
+		require.NoError(t, err)
+
+		n, err := w.ReadFrom(io.MultiReader(
+			bytes.NewReader(in.payload[:limit]),
+			iotest.DataErrReader(io.MultiReader(bytes.NewReader(in.payload[limit:]), iotest.ErrReader(readErr))),
+		))
+		require.ErrorIs(t, err, readErr)
+		// the data is read, so it is counted even though it is not processed
+		require.EqualValues(t, limit+1, n)
+	})
+}
+
+// failingObjectWriter fails any object writing.
+type failingObjectWriter struct{ discardObject }
+
+func (failingObjectWriter) ObjectPutInit(context.Context, object.Object, user.Signer, client.PrmObjectPutInit) (client.ObjectWriter, error) {
+	return nil, errors.New("test object write failure")
 }
 
 func BenchmarkKnownPayloadSize(b *testing.B) {
