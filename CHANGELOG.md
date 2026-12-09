@@ -10,6 +10,7 @@ Improvements:
 
 Bugs fixed:
  * Context errors of unary client RPCs not matching context.Canceled/DeadlineExceeded (#923)
+ * Double brackets in IPv6 endpoint addresses with no explicit port (#922)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

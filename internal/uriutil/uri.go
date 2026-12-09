@@ -65,7 +65,7 @@ func Parse(s string) (string, bool, error) {
 		if uri.Scheme == grpcTLSScheme {
 			port = tlsPort
 		}
-		uri.Host = net.JoinHostPort(uri.Host, port)
+		uri.Host = net.JoinHostPort(uri.Hostname(), port)
 	}
 
 	return uri.Host, uri.Scheme == grpcTLSScheme, nil
