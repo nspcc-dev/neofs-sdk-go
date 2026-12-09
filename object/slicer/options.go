@@ -9,19 +9,24 @@ import (
 	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
 )
 
-// Options groups Slicer options.
-type Options struct {
+type commonOptions struct {
 	objectPayloadLimit uint64
 
 	currentNeoFSEpoch uint64
+
+	sessionToken   *session.Object
+	sessionTokenV2 *sessionv2.Token
+}
+
+// Options groups Slicer options.
+type Options struct {
+	commonOptions
 
 	copiesNumber uint32
 
 	payloadBuffer []byte
 
-	sessionToken   *session.Object
-	sessionTokenV2 *sessionv2.Token
-	bearerToken    *bearer.Token
+	bearerToken *bearer.Token
 
 	payloadSizeFixed bool
 	payloadSize      uint64
@@ -29,24 +34,30 @@ type Options struct {
 	splitChainModifier func(*object.Object, io.Reader) error
 }
 
+type CopyOptions struct {
+	commonOptions
+
+	splitChainModifier ModifyObjectFunc
+}
+
 // SetObjectPayloadLimit specifies data size limit for produced physically
 // stored objects.
-func (x *Options) SetObjectPayloadLimit(l uint64) {
+func (x *commonOptions) SetObjectPayloadLimit(l uint64) {
 	x.objectPayloadLimit = l
 }
 
 // SetCurrentNeoFSEpoch sets current NeoFS epoch.
-func (x *Options) SetCurrentNeoFSEpoch(e uint64) {
+func (x *commonOptions) SetCurrentNeoFSEpoch(e uint64) {
 	x.currentNeoFSEpoch = e
 }
 
 // SetSession sets session object.
-func (x *Options) SetSession(sess session.Object) {
+func (x *commonOptions) SetSession(sess session.Object) {
 	x.sessionToken = &sess
 }
 
 // SetSessionV2 sets session v2 token.
-func (x *Options) SetSessionV2(sess sessionv2.Token) {
+func (x *commonOptions) SetSessionV2(sess sessionv2.Token) {
 	x.sessionTokenV2 = &sess
 }
 
@@ -90,6 +101,10 @@ func (x *Options) SetPayloadSize(size uint64) {
 // Reader allows reading split object's payload, read payload equals to
 // the resulting object's payload.
 func (x *Options) SetSplitChainModifier(splitChainModifier func(*object.Object, io.Reader) error) {
+	x.splitChainModifier = splitChainModifier
+}
+
+func (x *CopyOptions) SetSplitChainModifier(splitChainModifier ModifyObjectFunc) {
 	x.splitChainModifier = splitChainModifier
 }
 
