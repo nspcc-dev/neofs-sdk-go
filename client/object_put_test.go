@@ -1059,4 +1059,71 @@ func TestDefaultObjectWriter_ReadFrom(t *testing.T) {
 		require.EqualValues(t, len(payload), n)
 		require.NoError(t, w.Close())
 	})
+
+	t.Run("reader failure along with data", func(t *testing.T) {
+		// like net/http request body shorter than Content-Length: the last data
+		// comes along with the error, and the next read returns io.EOF
+		var (
+			srv     = newPutObjectServer()
+			c       = newTestObjectClient(t, srv)
+			payload = testutil.RandByteSlice(512)
+			readErr = errors.New("test read failure")
+			hdr     = anyValidHdr
+		)
+		hdr.SetPayloadSize(uint64(2 * len(payload)))
+
+		srv.authenticateRequest(anyValidSigner)
+		w, err := c.ObjectPutInit(ctx, hdr, anyValidSigner, anyValidOpts)
+		require.NoError(t, err)
+
+		r := &dataErrOnceReader{data: payload, err: readErr}
+		n, err := w.(io.ReaderFrom).ReadFrom(r)
+		require.ErrorIs(t, err, readErr)
+		// the data is read, so it is counted even though it is not sent
+		require.EqualValues(t, len(payload), n)
+		require.Equal(t, 1, r.reads)
+
+		require.NoError(t, w.Close())
+		// the data read along with the failure is not sent
+		require.Empty(t, srv.reqChunkLens)
+	})
+
+	t.Run("EOF along with data", func(t *testing.T) {
+		var (
+			srv     = newPutObjectServer()
+			c       = newTestObjectClient(t, srv)
+			payload = testutil.RandByteSlice(512)
+			hdr     = anyValidHdr
+		)
+		hdr.SetPayloadSize(uint64(2 * len(payload)))
+
+		srv.checkRequestPayload(payload)
+		srv.authenticateRequest(anyValidSigner)
+		w, err := c.ObjectPutInit(ctx, hdr, anyValidSigner, anyValidOpts)
+		require.NoError(t, err)
+
+		r := &dataErrOnceReader{data: payload, err: io.EOF}
+		n, err := w.(io.ReaderFrom).ReadFrom(r)
+		require.NoError(t, err)
+		require.EqualValues(t, len(payload), n)
+		// the reader is not touched after EOF
+		require.Equal(t, 1, r.reads)
+		require.NoError(t, w.Close())
+	})
+}
+
+// dataErrOnceReader returns data along with err on the first read and io.EOF
+// on the next ones.
+type dataErrOnceReader struct {
+	data  []byte
+	err   error
+	reads int
+}
+
+func (x *dataErrOnceReader) Read(p []byte) (int, error) {
+	x.reads++
+	if x.reads > 1 {
+		return 0, io.EOF
+	}
+	return copy(p, x.data), x.err
 }

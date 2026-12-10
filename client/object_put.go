@@ -448,7 +448,9 @@ func (x *DefaultObjectWriter) Write(chunk []byte) (n int, err error) {
 	return writtenBytes, nil
 }
 
-// ReadFrom reads r until EOF and writes object payload.
+// ReadFrom reads r until EOF and writes object payload. Returns the number of
+// bytes read from r regardless of whether they have been sent. If r fails, its
+// error is returned, and the data read along with the failure is not sent.
 // Failure reason can be received via [DefaultObjectWriter.Close].
 // ReadFrom implements [io.ReaderFrom].
 func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
@@ -472,10 +474,10 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 		maxBodyWithMetaHdrLen += protoencoding.CalculateRequestMetaHeaderFieldLength(x.metaHdrLen)
 	}
 
-	var writtenBytes int64
+	var readBytes int64
 
 	if x.streamClosed {
-		return x.discard(r, writtenBytes)
+		return x.discard(r, readBytes)
 	}
 
 	for {
@@ -493,6 +495,17 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 		}
 
 		actualRead, err := readFull(r, buf[chunkOff:][:maxReadChunkLen])
+		// according to io.ReaderFrom, the read data is counted regardless of what
+		// happens to it next
+		readBytes += int64(actualRead)
+		if err != nil && !errors.Is(err, io.EOF) {
+			// the payload cannot be completed, so there is no point in sending the
+			// data read along with the failure
+			if reqMemBuf != nil {
+				reqMemBuf.Free()
+			}
+			return readBytes, err
+		}
 		if actualRead > 0 {
 			chunkFldOff := chunkOff - protowire.SizeVarint(uint64(actualRead)) - 1
 			if x.streamID == 0 {
@@ -541,19 +554,20 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 						if reqMemBuf != nil {
 							reqMemBuf.Free()
 						}
-						return writtenBytes, fmt.Errorf("sign body: %w", err)
+						return readBytes, fmt.Errorf("sign body: %w", err)
 					}
 
 					reqBuffers = appendVerificationHeaderSignatures(reqMemBuf, buf[bodyOff:], off-bodyOff, x.signerPublicKeyBinary, x.signer.Scheme(), bodySig, x.metaHeaderSignature, x.originVerificationHeaderSignature)
 				} else {
-					var sigRaw []byte
-					sigRaw, err = signRequest(x.signer, x.apiVersion, x.netMagic, protoobject.ObjectService_Put_FullMethodName, buf[bodyOff:off])
-					if err != nil {
+					// err keeps the read result (io.EOF) which is checked below, do not
+					// overwrite it
+					sigRaw, signErr := signRequest(x.signer, x.apiVersion, x.netMagic, protoobject.ObjectService_Put_FullMethodName, buf[bodyOff:off])
+					if signErr != nil {
 						if reqMemBuf != nil {
 							reqMemBuf.Free()
 						}
-						x.err = err
-						return writtenBytes, x.err
+						x.err = signErr
+						return readBytes, x.err
 					}
 
 					reqBuffers = appendVerificationHeaderSignature(reqMemBuf, nil, buf[bodyOff:], off-bodyOff, x.signerPublicKeyBinary, sigRaw, x.signer.Scheme())
@@ -569,24 +583,18 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 			}
 
 			if writeErr := x.sendRequest(reqBuffers); writeErr != nil {
-				return writtenBytes, writeErr
+				return readBytes, writeErr
 			}
 
-			writtenBytes += int64(actualRead)
-
 			if x.streamClosed {
-				return x.discard(r, writtenBytes)
+				return x.discard(r, readBytes)
 			}
 		} else if reqMemBuf != nil {
 			reqMemBuf.Free()
 		}
 
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return writtenBytes, nil
-			}
-
-			return writtenBytes, err
+		if err != nil { // io.EOF, others are handled above
+			return readBytes, nil
 		}
 	}
 }
