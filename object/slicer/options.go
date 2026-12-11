@@ -37,7 +37,7 @@ type Options struct {
 type CopyOptions struct {
 	commonOptions
 
-	splitChainModifier ModifyObjectFunc
+	modifySplitLeafFn ModifyObjectFunc
 }
 
 // SetObjectPayloadLimit specifies data size limit for produced physically
@@ -104,8 +104,9 @@ func (x *Options) SetSplitChainModifier(splitChainModifier func(*object.Object, 
 	x.splitChainModifier = splitChainModifier
 }
 
-func (x *CopyOptions) SetSplitChainModifier(splitChainModifier ModifyObjectFunc) {
-	x.splitChainModifier = splitChainModifier
+// TODO: docs.
+func (x *CopyOptions) SetModifySplitLeafFunc(modifySplitLeafFn ModifyObjectFunc) {
+	x.modifySplitLeafFn = modifySplitLeafFn
 }
 
 // ObjectPayloadLimit returns required max object size.

@@ -657,9 +657,9 @@ func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetad
 }
 
 func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadBuffers [][]byte, virtualObject bool) (oid.ID, error) {
-	var modifyFn ModifyObjectFunc
+	var modifySplitChildFn ModifyObjectFunc
 	if x.splitChainModifier != nil && !virtualObject {
-		modifyFn = func(header *object.Object, chunks [][]byte) error {
+		modifySplitChildFn = func(header *object.Object, chunks [][]byte) error {
 			payloadReaders := make([]io.Reader, len(chunks))
 			for i := range chunks {
 				payloadReaders[i] = bytes.NewReader(chunks[i])
@@ -669,22 +669,27 @@ func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dyna
 		}
 	}
 
-	return sealObject(signer, meta, header, payloadBuffers, modifyFn)
+	err := sealSplitLeafObject(signer, meta, header, payloadBuffers, modifySplitChildFn)
+	if err != nil {
+		return oid.ID{}, err
+	}
+
+	return header.GetID(), nil
 }
 
-func sealObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadChunks [][]byte, modifyFn ModifyObjectFunc) (oid.ID, error) {
+func sealSplitLeafObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadChunks [][]byte, modifyFn ModifyObjectFunc) error {
 	meta.flushToObject(header)
 
 	if modifyFn != nil {
 		err := modifyFn(header, payloadChunks)
 		if err != nil {
-			return oid.ID{}, fmt.Errorf("split chain modifier error: %w", err)
+			return fmt.Errorf("split chain modifier error: %w", err)
 		}
 	}
 
 	id, err := header.CalculateID()
 	if err != nil {
-		return id, fmt.Errorf("calculate ID: %w", err)
+		return fmt.Errorf("calculate ID: %w", err)
 	}
 
 	header.SetID(id)
@@ -693,12 +698,16 @@ func sealObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *o
 
 	err = sig.Calculate(signer, id.Marshal())
 	if err != nil {
-		return id, fmt.Errorf("sign object ID: %w", err)
+		return fmt.Errorf("sign object ID: %w", err)
 	}
 
 	header.SetSignature(&sig)
 
-	return id, nil
+	return nil
+}
+
+func sealSplitParentObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object) error {
+	return sealSplitLeafObject(signer, meta, header, nil, nil)
 }
 
 func (x *PayloadWriter) writeInMemObject(ctx context.Context, signer user.Signer, w ObjectWriter, header object.Object, payloadBuffers [][]byte, meta dynamicObjectMetadata, prm client.PrmObjectPutInit) (oid.ID, error) {
@@ -803,10 +812,10 @@ type ReadNextChunkFunc = func() ([]byte, error)
 
 type WriteHeaderWithChunksFunc = func(header object.Object, chunks [][]byte) error
 
-func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, readFn ReadNextChunkFunc, writeFn WriteHeaderWithChunksFunc, opts CopyOptions) (oid.ID, error) {
+func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, readFn ReadNextChunkFunc, writeFn WriteHeaderWithChunksFunc, opts CopyOptions) error {
 	err := initHeader(&srcHdr, opts.commonOptions)
 	if err != nil {
-		return oid.ID{}, err
+		return err
 	}
 
 	var chunks [][]byte
@@ -818,15 +827,15 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				if chunk != nil {
-					return oid.ID{}, errors.New("received EOF with non-nil chunk")
+					return errors.New("received EOF with non-nil chunk")
 				}
 				break
 			}
-			return oid.ID{}, fmt.Errorf("read next chunk: %w", err)
+			return fmt.Errorf("read next chunk: %w", err)
 		}
 
 		if len(chunk) == 0 {
-			return oid.ID{}, errors.New("empty chunk without an error")
+			return errors.New("empty chunk without an error")
 		}
 
 		if uint64(prevRead+len(chunk)) <= phyPayloadLimit {
@@ -850,33 +859,33 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 	}
 
 	if lastChunkRem == nil { // small object
-		id, err := sealObject(signer, rootMeta, &srcHdr, chunks, opts.splitChainModifier)
+		err := sealSplitLeafObject(signer, rootMeta, &srcHdr, chunks, opts.modifySplitLeafFn)
 		if err != nil {
-			return oid.ID{}, fmt.Errorf("seal small object: %w", err)
+			return fmt.Errorf("seal small object: %w", err)
 		}
 
 		if err := writeFn(srcHdr, chunks); err != nil {
-			return oid.ID{}, fmt.Errorf("write small object: %w", err)
+			return fmt.Errorf("write small object: %w", err)
 		}
 
-		return id, nil
+		return nil
 	}
 
 	// first split child
 	firstChildHdr := newChildObjectHeader(srcHdr)
 	firstChildHdr.SetParent(&srcHdr)
 
-	firstChildID, err := sealObject(signer, rootMeta, &firstChildHdr, chunks, opts.splitChainModifier)
+	err = sealSplitLeafObject(signer, rootMeta, &firstChildHdr, chunks, opts.modifySplitLeafFn)
 	if err != nil {
-		return oid.ID{}, fmt.Errorf("seal first split child: %w", err)
+		return fmt.Errorf("seal first split child: %w", err)
 	}
 
 	if err := writeFn(firstChildHdr, chunks); err != nil {
-		return oid.ID{}, fmt.Errorf("write first split child: %w", err)
+		return fmt.Errorf("write first split child: %w", err)
 	}
 
 	var splitChain []object.MeasuredObject
-	extendSplitChain(&splitChain, firstChildID, firstChildHdr.PayloadSize())
+	extendSplitChain(&splitChain, firstChildHdr.GetID(), firstChildHdr.PayloadSize())
 
 	childMeta := newDynamicObjectMetadata()
 	chunks = nil
@@ -898,16 +907,16 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 				// TODO: common part, share?
 				if errors.Is(err, io.EOF) {
 					if chunk != nil {
-						return oid.ID{}, errors.New("received EOF with non-nil chunk")
+						return errors.New("received EOF with non-nil chunk")
 					}
 					break
 				}
-				return oid.ID{}, fmt.Errorf("read next chunk: %w", err)
+				return fmt.Errorf("read next chunk: %w", err)
 			}
 
 			// TODO: common part, share?
 			if len(chunk) == 0 {
-				return oid.ID{}, errors.New("empty chunk without an error")
+				return errors.New("empty chunk without an error")
 			}
 		}
 
@@ -927,19 +936,19 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 		}
 
 		midChildHdr := newChildObjectHeader(srcHdr)
-		midChildHdr.SetFirstID(firstChildID)
+		midChildHdr.SetFirstID(firstChildHdr.GetID())
 		midChildHdr.SetPreviousID(splitChain[len(splitChain)-1].ObjectID())
 
-		midChildID, err := sealObject(signer, childMeta, &midChildHdr, chunks, opts.splitChainModifier)
+		err := sealSplitLeafObject(signer, childMeta, &midChildHdr, chunks, opts.modifySplitLeafFn)
 		if err != nil {
-			return oid.ID{}, fmt.Errorf("seal mid split child: %w", err)
+			return fmt.Errorf("seal mid split child: %w", err)
 		}
 
 		if err := writeFn(midChildHdr, chunks); err != nil {
-			return oid.ID{}, fmt.Errorf("write mid split child: %w", err)
+			return fmt.Errorf("write mid split child: %w", err)
 		}
 
-		extendSplitChain(&splitChain, midChildID, midChildHdr.PayloadSize())
+		extendSplitChain(&splitChain, midChildHdr.GetID(), midChildHdr.PayloadSize())
 
 		for i := range chunks {
 			rootMeta.accumulateNextPayloadChunk(chunks[i])
@@ -957,9 +966,9 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 	}
 
 	// Note: because of the link binding, this changes firstChildHdr. If the recipient doesn't copy it, corruption will occur.
-	_, err = sealObject(signer, rootMeta, &srcHdr, nil, nil)
+	err = sealSplitParentObject(signer, rootMeta, &srcHdr)
 	if err != nil {
-		return oid.ID{}, fmt.Errorf("seal split parent: %w", err)
+		return fmt.Errorf("seal split parent: %w", err)
 	}
 
 	// last child
@@ -968,20 +977,20 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 	}
 
 	lastChildHdr := newChildObjectHeader(srcHdr)
-	lastChildHdr.SetFirstID(firstChildID)
+	lastChildHdr.SetFirstID(firstChildHdr.GetID())
 	lastChildHdr.SetPreviousID(splitChain[len(splitChain)-1].ObjectID())
 	lastChildHdr.SetParent(&srcHdr)
 
-	lastChildID, err := sealObject(signer, childMeta, &lastChildHdr, chunks, opts.splitChainModifier)
+	err = sealSplitLeafObject(signer, childMeta, &lastChildHdr, chunks, opts.modifySplitLeafFn)
 	if err != nil {
-		return oid.ID{}, fmt.Errorf("seal last split child: %w", err)
+		return fmt.Errorf("seal last split child: %w", err)
 	}
 
 	if err := writeFn(lastChildHdr, chunks); err != nil {
-		return oid.ID{}, fmt.Errorf("write last split child: %w", err)
+		return fmt.Errorf("write last split child: %w", err)
 	}
 
-	extendSplitChain(&splitChain, lastChildID, lastChildHdr.PayloadSize())
+	extendSplitChain(&splitChain, lastChildHdr.GetID(), lastChildHdr.PayloadSize())
 
 	// linker
 	var link object.Link
@@ -990,11 +999,11 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 	linkerPayload := link.Marshal()
 	if uint64(len(linkerPayload)) > opts.objectPayloadLimit {
 		// TODO: share error
-		return oid.ID{}, fmt.Errorf("link's payload exceeds max available size: %d > %d", len(linkerPayload), opts.objectPayloadLimit)
+		return fmt.Errorf("link's payload exceeds max available size: %d > %d", len(linkerPayload), opts.objectPayloadLimit)
 	}
 
 	linkerHdr := newChildObjectHeader(srcHdr)
-	linkerHdr.SetFirstID(firstChildID)
+	linkerHdr.SetFirstID(firstChildHdr.GetID())
 	linkerHdr.SetParent(&srcHdr)
 	linkerHdr.SetType(object.TypeLink)
 
@@ -1003,14 +1012,14 @@ func Copy(_ context.Context, srcHdr object.Object, signer neofscrypto.Signer, re
 
 	chunks = [][]byte{linkerPayload}
 
-	_, err = sealObject(signer, childMeta, &linkerHdr, chunks, opts.splitChainModifier)
+	err = sealSplitLeafObject(signer, childMeta, &linkerHdr, chunks, opts.modifySplitLeafFn)
 	if err != nil {
-		return oid.ID{}, fmt.Errorf("seal split linker: %w", err)
+		return fmt.Errorf("seal split linker: %w", err)
 	}
 
 	if err := writeFn(linkerHdr, chunks); err != nil {
-		return oid.ID{}, fmt.Errorf("write split linker: %w", err)
+		return fmt.Errorf("write split linker: %w", err)
 	}
 
-	return srcHdr.GetID(), nil
+	return nil
 }
