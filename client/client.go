@@ -275,7 +275,7 @@ func (c *Client) fetchNodeKeyAndAPI(ctx context.Context) error {
 	c.apiVersion = clientAPI.ProtoMessage()
 
 	if newSignatureScheme(c.apiVersion) {
-		netInfo, err := c.NetworkInfo(ctx, PrmNetworkInfo{compatAPI: true})
+		netInfo, err := c.NetworkInfo(ctx, PrmNetworkInfo{})
 		if err != nil {
 			return err
 		}

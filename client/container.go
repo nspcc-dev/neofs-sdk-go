@@ -270,13 +270,16 @@ func (c *Client) ContainerGet(ctx context.Context, id cid.ID, prm PrmContainerGe
 	}
 
 	var res container.Container
-	reqMemBuf := defaultRequestBufferPool.Get()
 
-	req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.GetRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_Get_FullMethodName, reqMemBuf.SliceBuffer)
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return res, err
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
+
+		req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.GetRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_Get_FullMethodName, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return res, err
+		}
 	}
 
 	resp, err := c.container.Get(ctx, req)
@@ -338,13 +341,15 @@ func (c *Client) ContainerList(ctx context.Context, ownerID user.ID, prm PrmCont
 		},
 	}
 
-	reqMemBuf := defaultRequestBufferPool.Get()
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
 
-	req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.ListRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_List_FullMethodName, reqMemBuf.SliceBuffer)
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return nil, err
+		req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.ListRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_List_FullMethodName, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return nil, err
+		}
 	}
 
 	resp, err := c.container.List(ctx, req)
@@ -542,13 +547,15 @@ func (c *Client) ContainerEACL(ctx context.Context, id cid.ID, prm PrmContainerE
 
 	var res eacl.Table
 
-	reqMemBuf := defaultRequestBufferPool.Get()
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
 
-	req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.GetExtendedACLRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_GetExtendedACL_FullMethodName, reqMemBuf.SliceBuffer)
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return res, err
+		req.VerifyHeader, err = neofscrypto.SignRequest[*protocontainer.GetExtendedACLRequest_Body](c.prm.signer, req, c.netMagic, protocontainer.ContainerService_GetExtendedACL_FullMethodName, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return res, err
+		}
 	}
 
 	resp, err := c.container.GetExtendedACL(ctx, req)
