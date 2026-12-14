@@ -119,6 +119,7 @@ type mockedClientWrapper struct {
 func (x mockedClientWrapper) isHealthy() bool       { return true }
 func (x mockedClientWrapper) setUnhealthy()         { panic("must not be called") }
 func (x mockedClientWrapper) onHealthChange(func()) {}
+func (x mockedClientWrapper) transportDown() bool   { return false }
 func (x mockedClientWrapper) address() string       { return x.addr }
 func (x mockedClientWrapper) SetNodeSession(*session.Object, neofscrypto.PublicKey) {
 	panic("must not be called")

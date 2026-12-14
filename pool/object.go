@@ -68,12 +68,18 @@ func (p *Pool) ObjectPutInit(ctx context.Context, hdr object.Object, signer user
 // Operation is executed within a session automatically created by [Pool] unless parameters explicitly override session settings.
 //
 // See details in [client.Client.ObjectGetInit].
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) ObjectGetInit(ctx context.Context, containerID cid.ID, objectID oid.ID, signer user.Signer, prm client.PrmObjectGet) (object.Object, *client.PayloadReader, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return object.Object{}, nil, err
+	type result struct {
+		hdr     object.Object
+		payload *client.PayloadReader
 	}
-	return c.ObjectGetInit(ctx, containerID, objectID, signer, prm)
+	res, err := retryRead(ctx, p, func(c *sdkClientWrapper) (result, error) {
+		hdr, payload, err := c.ObjectGetInit(ctx, containerID, objectID, signer, prm)
+		return result{hdr, payload}, err
+	})
+	return res.hdr, res.payload, err
 }
 
 // ObjectHead reads object header through a remote server using NeoFS API protocol.
@@ -81,12 +87,12 @@ func (p *Pool) ObjectGetInit(ctx context.Context, containerID cid.ID, objectID o
 // Operation is executed within a session automatically created by [Pool] unless parameters explicitly override session settings.
 //
 // See details in [client.Client.ObjectHead].
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) ObjectHead(ctx context.Context, containerID cid.ID, objectID oid.ID, signer user.Signer, prm client.PrmObjectHead) (*object.Object, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return nil, err
-	}
-	return c.ObjectHead(ctx, containerID, objectID, signer, prm)
+	return retryRead(ctx, p, func(c *sdkClientWrapper) (*object.Object, error) {
+		return c.ObjectHead(ctx, containerID, objectID, signer, prm)
+	})
 }
 
 // ObjectDelete marks an object for deletion from the container using NeoFS API protocol.
@@ -118,11 +124,17 @@ func (p *Pool) ObjectDelete(ctx context.Context, containerID cid.ID, objectID oi
 
 // SearchObjects selects a suitable connection from the pool and calls
 // [client.Client.SearchObjects] on it.
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) SearchObjects(ctx context.Context, containerID cid.ID, filters object.SearchFilters, attrs []string, cursor string,
 	signer neofscrypto.Signer, opts client.SearchObjectsOptions) ([]client.SearchResultItem, string, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return nil, "", err
+	type result struct {
+		items  []client.SearchResultItem
+		cursor string
 	}
-	return c.SearchObjects(ctx, containerID, filters, attrs, cursor, signer, opts)
+	res, err := retryRead(ctx, p, func(c *sdkClientWrapper) (result, error) {
+		items, nextCursor, err := c.SearchObjects(ctx, containerID, filters, attrs, cursor, signer, opts)
+		return result{items, nextCursor}, err
+	})
+	return res.items, res.cursor, err
 }

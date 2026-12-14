@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,9 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/stat"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -33,6 +37,9 @@ const (
 	defaultBufferSize = 4194304 // 4MB
 
 	defaultNodeSessionCacheSize = 100
+
+	// readAttempts limits nodes tried by a single read operation, see [retryRead].
+	readAttempts = 3
 )
 
 type sdkClientInterface interface {
@@ -109,6 +116,9 @@ type clientStatus interface {
 	// onHealthChange sets handler of health status changes. Must be called
 	// before concurrent use of the client.
 	onHealthChange(func())
+	// transportDown checks if the connection is broken or being (re-)established.
+	// Unlike the health status, it recovers on its own.
+	transportDown() bool
 }
 
 // errPoolClientUnhealthy is an error to indicate that client in pool is unhealthy.
@@ -309,6 +319,29 @@ func (c *clientWrapper) getRawClient() (*sdkClient.Client, error) {
 		return c.client, nil
 	}
 	return nil, errPoolClientUnhealthy
+}
+
+// transportDown implements [clientStatus]. Always false for a single-node pool.
+func (c *clientWrapper) transportDown() bool {
+	if c.prm.singleNode {
+		return false
+	}
+
+	c.clientMutex.RLock()
+	cl := c.client
+	c.clientMutex.RUnlock()
+
+	conn := cl.Conn()
+	if conn == nil {
+		return false
+	}
+
+	switch conn.GetState() {
+	case connectivity.TransientFailure, connectivity.Connecting:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *clientWrapper) nodeSessionKey(pubKey neofscrypto.PublicKey) string {
@@ -582,6 +615,10 @@ func (x *NodeParam) SetWeight(weight float64) {
 // via parameters to specific requests are delegated to nodes.
 // To disable delegation, use [InitParameters.DisableSessionV2Delegation] method.
 //
+// Read-only operations are retried on other servers if the selected one is
+// unavailable and the context is still alive. Timeouts, failures of an opened
+// object payload stream and modifying operations are never retried.
+//
 // Each method which produces a NeoFS API call may return an error.
 // Status of underlying server response is casted to built-in error instance.
 // Certain statuses can be checked using `sdkClient` and standard `errors` packages.
@@ -610,6 +647,8 @@ type innerPool struct {
 	sampler *sampler
 	clients []internalClient
 	weights []float64 // configured, regardless of health
+	// drawn are weights of the current sampler, zero ones must not be selected.
+	drawn []float64
 }
 
 const (
@@ -975,6 +1014,7 @@ func (p *innerPool) recountWeights() {
 		weights = equal
 	}
 
+	p.drawn = weights
 	p.sampler = newSampler(adjustWeights(weights), safeRand{})
 }
 
@@ -994,22 +1034,34 @@ func adjustWeights(weights []float64) []float64 {
 }
 
 func (p *Pool) connection() (internalClient, error) {
-	for _, inner := range p.innerPools {
-		cp, err := inner.connection()
-		if err == nil {
-			return cp, nil
+	return p.connectionExcept(nil)
+}
+
+// connectionExcept selects a healthy client not in the tried list. Clients with
+// broken transport are selected only if there are no others in any group.
+func (p *Pool) connectionExcept(tried []internalClient) (internalClient, error) {
+	for _, allowDown := range []bool{false, true} {
+		for _, inner := range p.innerPools {
+			cp, err := inner.connection(tried, allowDown)
+			if err == nil {
+				return cp, nil
+			}
 		}
 	}
 
 	return nil, ErrUnhealthy
 }
 
-func (p *innerPool) connection() (internalClient, error) {
+func (p *innerPool) connection(tried []internalClient, allowDown bool) (internalClient, error) {
 	p.lock.RLock() // need lock because of using p.sampler
 	defer p.lock.RUnlock()
+
+	suitable := func(cp internalClient) bool {
+		return cp.isHealthy() && (allowDown || !cp.transportDown()) && !slices.Contains(tried, cp)
+	}
+
 	if len(p.clients) == 1 {
-		cp := p.clients[0]
-		if cp.isHealthy() {
+		if cp := p.clients[0]; suitable(cp) {
 			return cp, nil
 		}
 		return nil, ErrUnhealthy
@@ -1017,7 +1069,19 @@ func (p *innerPool) connection() (internalClient, error) {
 	attempts := 3 * len(p.clients)
 	for range attempts {
 		i := p.sampler.next()
-		if cp := p.clients[i]; cp.isHealthy() {
+		if cp := p.clients[i]; suitable(cp) {
+			return cp, nil
+		}
+	}
+
+	// random sampling can miss a suitable client
+	off := rand.Intn(len(p.clients))
+	for i := range p.clients {
+		i = (off + i) % len(p.clients)
+		if p.drawn[i] == 0 {
+			continue
+		}
+		if cp := p.clients[i]; suitable(cp) {
 			return cp, nil
 		}
 	}
@@ -1079,21 +1143,74 @@ func (p *Pool) Close() error {
 }
 
 func (p *Pool) sdkClient() (*sdkClientWrapper, error) {
-	conn, err := p.connection()
-	if err != nil {
-		return nil, fmt.Errorf("connection: %w", err)
+	c, _, err := p.sdkClientExcept(nil)
+	return c, err
+}
+
+// sdkClientExcept is like [Pool.sdkClient], but skips the tried clients. It
+// also returns the selected client to extend the list.
+func (p *Pool) sdkClientExcept(tried []internalClient) (*sdkClientWrapper, internalClient, error) {
+	var lastErr error
+	for {
+		conn, err := p.connectionExcept(tried)
+		if err != nil {
+			if lastErr != nil {
+				return nil, nil, lastErr
+			}
+			return nil, nil, fmt.Errorf("connection: %w", err)
+		}
+
+		cl, err := conn.getClient()
+		if err != nil {
+			// the client became unhealthy after selection, try others
+			lastErr = fmt.Errorf("get client: %w", err)
+			tried = append(slices.Clip(tried), conn)
+			continue
+		}
+
+		return &sdkClientWrapper{
+			sdkClientInterface: cl,
+			nodeSession:        conn,
+			addr:               conn.address(),
+		}, conn, nil
+	}
+}
+
+// retryRead executes f on a pool node and repeats it on untried ones, up to
+// [readAttempts] in total, while it fails with [isRetryableReadError]. f MUST
+// be safe to repeat.
+func retryRead[T any](ctx context.Context, p *Pool, f func(*sdkClientWrapper) (T, error)) (T, error) {
+	var (
+		triedBuf [readAttempts]internalClient
+		tried    = triedBuf[:0]
+		res      T
+		err      error
+	)
+
+	for len(tried) < readAttempts {
+		c, conn, connErr := p.sdkClientExcept(tried)
+		if connErr != nil {
+			if len(tried) > 0 {
+				// no more nodes, return the last failure
+				return res, err
+			}
+			return res, connErr
+		}
+
+		res, err = f(c)
+		if err == nil || !isRetryableReadError(ctx, err) {
+			return res, err
+		}
+
+		tried = append(tried, conn)
 	}
 
-	cl, err := conn.getClient()
-	if err != nil {
-		return nil, fmt.Errorf("get client: %w", err)
-	}
+	return res, err
+}
 
-	return &sdkClientWrapper{
-		sdkClientInterface: cl,
-		nodeSession:        conn,
-		addr:               conn.address(),
-	}, nil
+// isRetryableReadError checks if the node was unavailable and ctx is alive.
+func isRetryableReadError(ctx context.Context, err error) bool {
+	return ctx != nil && ctx.Err() == nil && status.Code(err) == codes.Unavailable
 }
 
 func (p *Pool) statisticMiddleware(nodeKey []byte, endpoint string, method stat.Method, duration time.Duration, err error) {

@@ -26,25 +26,23 @@ func (p *Pool) ContainerPut(ctx context.Context, cont container.Container, signe
 // ContainerGet reads NeoFS container by ID.
 //
 // See details in [client.Client.ContainerGet].
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) ContainerGet(ctx context.Context, id cid.ID, prm client.PrmContainerGet) (container.Container, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return container.Container{}, err
-	}
-
-	return c.ContainerGet(ctx, id, prm)
+	return retryRead(ctx, p, func(c *sdkClientWrapper) (container.Container, error) {
+		return c.ContainerGet(ctx, id, prm)
+	})
 }
 
 // ContainerList requests identifiers of the account-owned containers.
 //
 // See details in [client.Client.ContainerList].
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) ContainerList(ctx context.Context, ownerID user.ID, prm client.PrmContainerList) ([]cid.ID, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return []cid.ID{}, err
-	}
-
-	return c.ContainerList(ctx, ownerID, prm)
+	return retryRead(ctx, p, func(c *sdkClientWrapper) ([]cid.ID, error) {
+		return c.ContainerList(ctx, ownerID, prm)
+	})
 }
 
 // ContainerDelete sends request to remove the NeoFS container.
@@ -62,13 +60,12 @@ func (p *Pool) ContainerDelete(ctx context.Context, id cid.ID, signer neofscrypt
 // ContainerEACL reads eACL table of the NeoFS container.
 //
 // See details in [client.Client.ContainerEACL].
+//
+// Retried on another server if the selected one is unavailable, see [Pool].
 func (p *Pool) ContainerEACL(ctx context.Context, id cid.ID, prm client.PrmContainerEACL) (eacl.Table, error) {
-	c, err := p.sdkClient()
-	if err != nil {
-		return eacl.Table{}, err
-	}
-
-	return c.ContainerEACL(ctx, id, prm)
+	return retryRead(ctx, p, func(c *sdkClientWrapper) (eacl.Table, error) {
+		return c.ContainerEACL(ctx, id, prm)
+	})
 }
 
 // ContainerSetEACL sends request to update eACL table of the NeoFS container.
