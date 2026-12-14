@@ -228,6 +228,14 @@ const (
 	// [**2051**] Locking an object with a non-REGULAR type rejected.
 	Object_LOCK_NON_REGULAR_OBJECT Object = 3
 	// [**2052**] Object has been marked deleted.
+	// Details:
+	//   - [**0**] ID of the tombstone that deleted the object
+	//     (`neo.fs.v2.refs.ObjectID` message in a binary protobuf format). The
+	//     tombstone belongs to the same container as the object. Required since
+	//     API v2.30: this status is only returned for an object that has a
+	//     tombstone, so the tombstone is always known. Clients should not trust
+	//     it blindly: the tombstone can be fetched to check that it really
+	//     deletes the object.
 	Object_OBJECT_ALREADY_REMOVED Object = 4
 	// [**2053**] Invalid range has been requested for an object.
 	Object_OUT_OF_RANGE Object = 5

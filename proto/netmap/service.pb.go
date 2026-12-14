@@ -33,6 +33,9 @@ type LocalNodeInfoRequest struct {
 	// Carries request verification information. This header is used to
 	// authenticate the nodes of the message route and check the correctness of
 	// transmission.
+	// DEPRECATED: ignored since API v2.29. Clients SHOULD omit this field and
+	// servers MUST ignore it for requests with `meta_header.version` >= 2.29.
+	// Required for requests with `meta_header.version` <= 2.28.
 	VerifyHeader  *session.RequestVerificationHeader `protobuf:"bytes,3,opt,name=verify_header,json=verifyHeader,proto3" json:"verify_header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -168,6 +171,9 @@ type NetworkInfoRequest struct {
 	// Carries request verification information. This header is used to
 	// authenticate the nodes of the message route and check the correctness of
 	// transmission.
+	// DEPRECATED: ignored since API v2.29. Clients SHOULD omit this field and
+	// servers MUST ignore it for requests with `meta_header.version` >= 2.29.
+	// Required for requests with `meta_header.version` <= 2.28.
 	VerifyHeader  *session.RequestVerificationHeader `protobuf:"bytes,3,opt,name=verify_header,json=verifyHeader,proto3" json:"verify_header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -304,6 +310,9 @@ type NetmapSnapshotRequest struct {
 	// Carries request verification information. This header is used to
 	// authenticate the nodes of the message route and check the correctness of
 	// transmission.
+	// DEPRECATED: ignored since API v2.29. Clients SHOULD omit this field and
+	// servers MUST ignore it for requests with `meta_header.version` >= 2.29.
+	// Required for requests with `meta_header.version` <= 2.28.
 	VerifyHeader  *session.RequestVerificationHeader `protobuf:"bytes,3,opt,name=verify_header,json=verifyHeader,proto3" json:"verify_header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

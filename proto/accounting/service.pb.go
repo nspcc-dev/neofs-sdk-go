@@ -33,6 +33,9 @@ type BalanceRequest struct {
 	// Carries request verification information. This header is used to
 	// authenticate the nodes of the message route and check the correctness of
 	// transmission.
+	// DEPRECATED: ignored since API v2.29. Clients SHOULD omit this field and
+	// servers MUST ignore it for requests with `meta_header.version` >= 2.29.
+	// Required for requests with `meta_header.version` <= 2.28.
 	VerifyHeader  *session.RequestVerificationHeader `protobuf:"bytes,3,opt,name=verify_header,json=verifyHeader,proto3" json:"verify_header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -160,8 +163,7 @@ func (x *BalanceResponse) GetVerifyHeader() *session.ResponseVerificationHeader 
 
 // To indicate the account for which the balance is requested, its identifier
 // is used. It can be any existing account in FS chain `Balance` smart
-// contract. If omitted, client implementation MUST set it to the request's
-// signer `OwnerID`.
+// contract.
 type BalanceRequest_Body struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Valid user identifier in `OwnerID` format for which the balance is

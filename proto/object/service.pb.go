@@ -43,9 +43,6 @@ const (
 //
 // In this case, if `body.address` refers to TOMBSTONE or LOCK object (which
 // cannot have EC parts), the query applies to it.
-// Servers MUST handle requests with `meta_header.version` <= v2.27 and
-// `meta_header.x_headers` containing `__NEOFS__EC_RULE_IDX` and/or
-// `__NEOFS__EC_PART_IDX` keys with base-10 integer values exactly the same.
 type GetRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Body of get object request message.
@@ -586,17 +583,6 @@ func (x *HeaderWithSignature) GetSignature() *refs.Signature {
 }
 
 // Object HEAD response.
-//
-// The query for a parent object's EC part locally stored on the server is
-// specified as follows:
-//   - `body.address` is an address of the parent;
-//   - `meta_header.x_headers` includes `__NEOFS__EC_RULE_IDX` and
-//     `__NEOFS__EC_PART_IDX` by object attribute format. Rule index MUST NOT
-//     exceed container's `PlacementPolicy.ec_rules` list. Part index MUST NOT
-//     exceed total part number in the indexed rule.
-//
-// In this case, if `body.address` refers to TOMBSTONE or LOCK object (which
-// cannot have EC parts), the query applies to it.
 type HeadResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Body of head object response message.
@@ -2613,7 +2599,9 @@ type SearchV2Request_Body struct {
 	// and then by OID). If additional attributes are requested, then the first
 	// filter's key (see filters above) MUST be the first requested attribute.
 	// '$Object:containerID', '$Object:objectID' and '__NEOFS__NONCE' attributes
-	// are prohibited.
+	// are prohibited. Keys starting with `$Object:` resolve only to the system
+	// properties defined in `SearchFilter`; user-defined attributes with this
+	// prefix are not indexed and cannot be returned.
 	// If meta_header.ttl = 1 and the first filter is not STRING_EQUAL,
 	// values of the first filtered attribute are requested  automatically.
 	Attributes []string `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty"`
