@@ -145,6 +145,9 @@ const (
 	FilterCreationEpoch          = reservedFilterPrefix + "creationEpoch"
 	FilterExpirationTime         = reservedFilterPrefix + "expirationTime"
 	FilterPayloadSize            = reservedFilterPrefix + "payloadLength"
+	FilterECPartPrefix           = reservedFilterPrefix + "ecPartInfo."
+	FilterECPartRuleIndex        = FilterECPartPrefix + "ruleIndex"
+	FilterECPartIndex            = FilterECPartPrefix + "partIndex"
 )
 
 // Various filters to match certain object properties.

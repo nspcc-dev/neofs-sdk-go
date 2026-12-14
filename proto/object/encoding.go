@@ -122,6 +122,34 @@ func (x *ShortHeader) MarshalStable(b []byte) {
 	}
 }
 
+// Field numbers of [Header_ECPartInfo] message.
+const (
+	_ = iota
+	FieldECPartInfoRuleIndex
+	FieldECPartInfoPartIndex
+)
+
+// MarshaledSize returns size of the Header_ECPartInfo in Protocol Buffers V3
+// format in bytes. MarshaledSize is NPE-safe.
+func (x *Header_ECPartInfo) MarshaledSize() int {
+	if x != nil {
+		return protoencoding.SizeVarint(FieldECPartInfoRuleIndex, x.RuleIndex) +
+			protoencoding.SizeVarint(FieldECPartInfoPartIndex, x.PartIndex)
+	}
+	return 0
+}
+
+// MarshalStable writes the Header_ECPartInfo in Protocol Buffers V3 format with
+// ascending order of fields by number into b. MarshalStable uses exactly
+// [Header_ECPartInfo.MarshaledSize] first bytes of b. MarshalStable is
+// NPE-safe.
+func (x *Header_ECPartInfo) MarshalStable(b []byte) {
+	if x != nil {
+		off := protoencoding.MarshalToVarint(b, FieldECPartInfoRuleIndex, x.RuleIndex)
+		protoencoding.MarshalToVarint(b[off:], FieldECPartInfoPartIndex, x.PartIndex)
+	}
+}
+
 // Field numbers of [Header] message.
 const (
 	_ = iota
@@ -138,6 +166,8 @@ const (
 	FieldHeaderSplit
 	FieldHeaderSessionV2
 	FieldHeaderExpirationTime
+	FieldHeaderECPartInfo
+	FieldHeaderECPartHashes
 )
 
 // MarshaledSize returns size of the Header in Protocol Buffers V3 format in
@@ -156,7 +186,9 @@ func (x *Header) MarshaledSize() int {
 			protoencoding.SizeEmbedded(FieldHeaderSplit, x.Split) +
 			protoencoding.SizeRepeatedMessages(FieldHeaderAttributes, x.Attributes) +
 			protoencoding.SizeEmbedded(FieldHeaderSessionV2, x.SessionTokenV2) +
-			protoencoding.SizeOptionalVarint(FieldHeaderExpirationTime, x.ExpirationTime)
+			protoencoding.SizeOptionalVarint(FieldHeaderExpirationTime, x.ExpirationTime) +
+			protoencoding.SizeEmbedded(FieldHeaderECPartInfo, x.EcPartInfo) +
+			protoencoding.SizeRepeatedBytes(FieldHeaderECPartHashes, x.EcPartHashes)
 	}
 	return 0
 }
@@ -178,7 +210,9 @@ func (x *Header) MarshalStable(b []byte) {
 		off += protoencoding.MarshalToRepeatedMessages(b[off:], FieldHeaderAttributes, x.Attributes)
 		off += protoencoding.MarshalToEmbedded(b[off:], FieldHeaderSplit, x.Split)
 		off += protoencoding.MarshalToEmbedded(b[off:], FieldHeaderSessionV2, x.SessionTokenV2)
-		protoencoding.MarshalToOptionalVarint(b[off:], FieldHeaderExpirationTime, x.ExpirationTime)
+		off += protoencoding.MarshalToOptionalVarint(b[off:], FieldHeaderExpirationTime, x.ExpirationTime)
+		off += protoencoding.MarshalToEmbedded(b[off:], FieldHeaderECPartInfo, x.EcPartInfo)
+		protoencoding.MarshalToRepeatedBytes(b[off:], FieldHeaderECPartHashes, x.EcPartHashes)
 	}
 }
 

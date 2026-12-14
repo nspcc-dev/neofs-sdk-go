@@ -29,19 +29,6 @@ const (
 	// associated object's ID. For [TypeTombstone] it defines object to
 	// delete. For [TypeLock] it defines object to lock.
 	AttributeAssociatedObject = sysAttrPrefix + "ASSOCIATE"
-	// AttributeECPrefix is a prefix of EC object attributes.
-	AttributeECPrefix = sysAttrPrefix + "EC_"
-	// AttributeECRuleIndex is an attribute of EC part object specifying index of EC
-	// rule in container storage policy according to which the part was created.
-	// Value is base-10 integer.
-	AttributeECRuleIndex = AttributeECPrefix + "RULE_IDX"
-	// AttributeECPartIndex is an attribute of EC part object specifying index in
-	// the EC parts into which the parent object is divided. Value is base-10
-	// integer.
-	AttributeECPartIndex = AttributeECPrefix + "PART_IDX"
-	// AttributeECPartHashes is an attribute of EC parent objects which contains
-	// comma-separated hex-encoded EC parts' SHA-256 hashes.
-	AttributeECPartHashes = AttributeECPrefix + "PART_HASHES"
 	// AttributeNonce is an opaque data used to differentiate objects with
 	// otherwise the same payload/metadata, usually it's 8 base64-encoded
 	// bytes.

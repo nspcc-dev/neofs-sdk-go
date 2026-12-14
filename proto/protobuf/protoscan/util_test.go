@@ -1,6 +1,7 @@
 package protoscan_test
 
 import (
+	"crypto/sha256"
 	"math"
 	"slices"
 	"testing"
@@ -91,7 +92,7 @@ func newTestComplexSessionToken(t testing.TB) sessionv2.Token {
 	return leaf
 }
 
-func newTestObject(t testing.TB) object.Object {
+func newTestObject(t testing.TB, mutate func(*object.Object)) object.Object {
 	owner := usertest.User()
 
 	ver := version.New(math.MaxUint32, math.MaxUint32)
@@ -132,16 +133,27 @@ func newTestObject(t testing.TB) object.Object {
 	obj.SetPayload(testutil.RandByteSlice(1024))
 	require.NoError(t, obj.SetExpirationTime(time.Unix(1<<40, 0)))
 
+	if mutate != nil {
+		mutate(&obj)
+	}
+
 	require.NoError(t, obj.SetIDWithSignature(owner))
 
 	return obj
 }
 
 func newTestChildObject(t testing.TB) object.Object {
-	par := newTestObject(t)
+	par := newTestObject(t, func(o *object.Object) {
+		o.SetECPartHashes([][sha256.Size]byte{
+			[sha256.Size]byte(oidtest.ID()),
+			[sha256.Size]byte(oidtest.ID()),
+		})
+	})
 
-	child := newTestObject(t)
-	child.SetParent(&par)
+	child := newTestObject(t, func(o *object.Object) {
+		o.SetParent(&par)
+		o.SetECPartInfo(object.NewECPartInfo(math.MaxUint32, math.MaxUint32))
+	})
 
 	return child
 }

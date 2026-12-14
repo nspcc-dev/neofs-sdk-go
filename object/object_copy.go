@@ -76,4 +76,11 @@ func (x header) copyTo(dst *header) {
 	} else {
 		dst.sessionV2 = nil
 	}
+	if x.ecPartInfo != nil {
+		cp := *x.ecPartInfo
+		dst.ecPartInfo = &cp
+	} else {
+		dst.ecPartInfo = nil
+	}
+	dst.ecPartHashes = slices.Clone(x.ecPartHashes)
 }

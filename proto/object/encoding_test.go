@@ -2,6 +2,7 @@ package object_test
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	"github.com/nspcc-dev/neofs-sdk-go/internal/testutil"
@@ -46,6 +47,14 @@ func randShortHeader() *object.ShortHeader {
 	}
 }
 
+// returns random object.Header_ECPartInfo with all non-zero fields.
+func randECPartInfo() *object.Header_ECPartInfo {
+	return &object.Header_ECPartInfo{
+		RuleIndex: prototest.RandUint32(),
+		PartIndex: prototest.RandUint32(),
+	}
+}
+
 func _randHeader(withParentHdr bool) *object.Header {
 	return &object.Header{
 		Version:         prototest.RandVersion(),
@@ -61,6 +70,8 @@ func _randHeader(withParentHdr bool) *object.Header {
 		Attributes:      randAttributes(),
 		Split:           _randSplitHeader(withParentHdr),
 		ExpirationTime:  new(prototest.RandUint64()),
+		EcPartInfo:      randECPartInfo(),
+		EcPartHashes:    prototest.RandRepeatedBytes(),
 	}
 }
 
@@ -186,6 +197,15 @@ func TestHeader_Split_MarshalStable(t *testing.T) {
 	})
 }
 
+func TestHeader_ECPartInfo_MarshalStable(t *testing.T) {
+	prototest.TestMarshalStable(t, []*object.Header_ECPartInfo{
+		randECPartInfo(),
+		{RuleIndex: 0, PartIndex: 1},
+		{RuleIndex: 1, PartIndex: 0},
+		{RuleIndex: math.MaxUint32, PartIndex: math.MaxUint32},
+	})
+}
+
 func TestHeader_MarshalStable(t *testing.T) {
 	t.Run("nil in repeated messages", func(t *testing.T) {
 		src := &object.Header{
@@ -201,6 +221,56 @@ func TestHeader_MarshalStable(t *testing.T) {
 		require.Equal(t, as[1], new(object.Header_Attribute))
 	})
 
+	t.Run("EC part info", func(t *testing.T) {
+		t.Run("nil", func(t *testing.T) {
+			src := &object.Header{
+				EcPartInfo: nil,
+			}
+
+			var dst object.Header
+			require.NoError(t, protoencoding.UnmarshalMessage(protoencoding.MarshalMessage(src), &dst))
+
+			require.Nil(t, dst.EcPartInfo)
+		})
+		t.Run("zero", func(t *testing.T) {
+			src := &object.Header{
+				EcPartInfo: new(object.Header_ECPartInfo),
+			}
+
+			got := protoencoding.MarshalMessage(src)
+			want, err := proto.MarshalOptions{Deterministic: true}.Marshal(src)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+
+			var dst object.Header
+			require.NoError(t, protoencoding.UnmarshalMessage(got, &dst))
+
+			require.NotNil(t, dst.EcPartInfo)
+			require.Zero(t, dst.EcPartInfo.RuleIndex)
+			require.Zero(t, dst.EcPartInfo.PartIndex)
+		})
+	})
+
+	t.Run("empty and nil in repeated EC part hashes", func(t *testing.T) {
+		src := &object.Header{
+			EcPartHashes: [][]byte{nil, {}, {1, 2, 3}},
+		}
+
+		got := protoencoding.MarshalMessage(src)
+		want, err := proto.MarshalOptions{Deterministic: true}.Marshal(src)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+
+		var dst object.Header
+		require.NoError(t, protoencoding.UnmarshalMessage(got, &dst))
+
+		hs := dst.GetEcPartHashes()
+		require.Len(t, hs, 3)
+		require.Empty(t, hs[0])
+		require.Empty(t, hs[1])
+		require.Equal(t, []byte{1, 2, 3}, hs[2])
+	})
+
 	prototest.TestMarshalStable(t, []*object.Header{
 		randHeader(),
 		{ExpirationTime: proto.Uint64(0)},
@@ -208,6 +278,12 @@ func TestHeader_MarshalStable(t *testing.T) {
 		{ExpirationTime: proto.Uint64(1<<63 - 1)},
 		{ExpirationTime: proto.Uint64(1 << 63)},
 		{ExpirationTime: proto.Uint64(1<<64 - 1)},
+		{EcPartInfo: new(object.Header_ECPartInfo)},
+		{EcPartInfo: &object.Header_ECPartInfo{RuleIndex: 0, PartIndex: 1}},
+		{EcPartInfo: &object.Header_ECPartInfo{RuleIndex: 1, PartIndex: 0}},
+		{EcPartInfo: &object.Header_ECPartInfo{RuleIndex: math.MaxUint32, PartIndex: math.MaxUint32}},
+		{EcPartHashes: [][]byte{make([]byte, 32)}},
+		{EcPartHashes: [][]byte{{1}, {2, 3}}},
 	})
 }
 

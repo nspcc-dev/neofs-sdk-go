@@ -2,6 +2,8 @@ package object
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
+	islices "github.com/nspcc-dev/neofs-sdk-go/internal/slices"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
@@ -32,20 +35,29 @@ type split struct {
 	first    oid.ID
 }
 
+// ECPartInfo carries information about element of erasure coding partition of
+// some object.
+type ECPartInfo struct {
+	ruleIndex uint32
+	partIndex uint32
+}
+
 type header struct {
-	version     *version.Version
-	owner       user.ID
-	cnr         cid.ID
-	created     uint64
-	payloadLn   uint64
-	pldHash     *checksum.Checksum
-	typ         Type
-	pldHomoHash *checksum.Checksum
-	session     *session.Object
-	sessionV2   *sessionv2.Token
-	attrs       []Attribute
-	split       split
-	expiration  time.Time
+	version      *version.Version
+	owner        user.ID
+	cnr          cid.ID
+	created      uint64
+	payloadLn    uint64
+	pldHash      *checksum.Checksum
+	typ          Type
+	pldHomoHash  *checksum.Checksum
+	session      *session.Object
+	sessionV2    *sessionv2.Token
+	attrs        []Attribute
+	split        split
+	expiration   time.Time
+	ecPartInfo   *ECPartInfo
+	ecPartHashes [][sha256.Size]byte
 }
 
 // Object represents in-memory structure of the NeoFS object.
@@ -186,10 +198,14 @@ func (x split) protoMessage() *protoobject.Header_Split {
 func (x header) isZero() bool {
 	return x.version == nil && x.owner.IsZero() && x.cnr.IsZero() && x.created == 0 && x.payloadLn == 0 &&
 		x.pldHash == nil && x.typ == 0 && x.pldHomoHash == nil && x.session == nil && x.sessionV2 == nil &&
-		len(x.attrs) == 0 && x.split.isZero() && x.expiration.IsZero()
+		len(x.attrs) == 0 && x.split.isZero() && x.expiration.IsZero() && x.ecPartInfo == nil && len(x.ecPartHashes) == 0
 }
 
 func (x *header) fromProtoMessage(m *protoobject.Header) error {
+	if m.EcPartInfo != nil && len(m.EcPartHashes) > 0 {
+		return errors.New("both EC part info and hashes are set")
+	}
+
 	// version
 	if m.Version != nil {
 		if x.version == nil {
@@ -298,6 +314,30 @@ func (x *header) fromProtoMessage(m *protoobject.Header) error {
 	if m.GetExpirationTime() > math.MaxInt64 {
 		return fmt.Errorf("expiration time exceeds maximum Unix timestamp %d", int64(math.MaxInt64))
 	}
+	if m.EcPartInfo != nil {
+		if x.ecPartInfo == nil {
+			x.ecPartInfo = new(ECPartInfo)
+		}
+		if err := x.ecPartInfo.fromProtoMessage(m.EcPartInfo); err != nil {
+			return fmt.Errorf("invalid EC part info: %w", err)
+		}
+	} else {
+		x.ecPartInfo = nil
+	}
+	if len(m.EcPartHashes) > 0 {
+		x.ecPartHashes = make([][sha256.Size]byte, len(m.EcPartHashes))
+		for i := range m.EcPartHashes {
+			if len(m.EcPartHashes[i]) != sha256.Size {
+				return fmt.Errorf("invalid EC part hash #%d: expected length %d, got %d", i, sha256.Size, len(m.EcPartHashes[i]))
+			}
+			if islices.AllZeros(m.EcPartHashes[i]) {
+				return fmt.Errorf("zero EC part hash #%d", i)
+			}
+			x.ecPartHashes[i] = [sha256.Size]byte(m.EcPartHashes[i])
+		}
+	} else {
+		x.ecPartHashes = nil
+	}
 	x.created = m.CreationEpoch
 	x.payloadLn = m.PayloadLength
 	x.typ = Type(m.ObjectType)
@@ -348,6 +388,15 @@ func (x header) protoMessage() *protoobject.Header {
 	}
 	if !x.split.isZero() {
 		m.Split = x.split.protoMessage()
+	}
+	if x.ecPartInfo != nil {
+		m.EcPartInfo = x.ecPartInfo.protoMessage()
+	}
+	if len(x.ecPartHashes) > 0 {
+		m.EcPartHashes = make([][]byte, len(x.ecPartHashes))
+		for i := range x.ecPartHashes {
+			m.EcPartHashes[i] = x.ecPartHashes[i][:]
+		}
 	}
 	return m
 }
@@ -955,4 +1004,75 @@ func (o *Object) UnmarshalJSON(data []byte) error {
 // HeaderLen returns length of the binary header.
 func (o Object) HeaderLen() int {
 	return o.header.protoMessage().MarshaledSize()
+}
+
+// NewECPartInfo is an ECPartInfo constructor..
+func NewECPartInfo(ruleIndex uint32, partIndex uint32) ECPartInfo {
+	return ECPartInfo{
+		ruleIndex: ruleIndex,
+		partIndex: partIndex,
+	}
+}
+
+func (x *ECPartInfo) fromProtoMessage(m *protoobject.Header_ECPartInfo) error {
+	x.ruleIndex = m.RuleIndex
+	x.partIndex = m.PartIndex
+	return nil
+}
+
+func (x ECPartInfo) protoMessage() *protoobject.Header_ECPartInfo {
+	return &protoobject.Header_ECPartInfo{
+		RuleIndex: x.ruleIndex,
+		PartIndex: x.partIndex,
+	}
+}
+
+// RuleIndex returns index of EC rule in storage policy of the container of the
+// object being partitioned.
+func (x ECPartInfo) RuleIndex() uint32 {
+	return x.ruleIndex
+}
+
+// PartIndex returns index of element in object's EC partition.
+func (x ECPartInfo) PartIndex() uint32 {
+	return x.partIndex
+}
+
+// SetECPartInfo marks o as an EC part of its parent object.
+//
+// SetECPartInfo must be called if o is of [TypeRegular] type only.
+//
+// SetECPartInfo must not be called along with [Object.SetECPartHashes].
+func (o *Object) SetECPartInfo(pi ECPartInfo) {
+	o.header.ecPartInfo = &pi
+}
+
+// GetECPartInfo returns info about an EC part when o is such a part for its
+// parent object. Otherwise, GetECPartInfo returns false.
+func (o Object) GetECPartInfo() (ECPartInfo, bool) {
+	if o.header.ecPartInfo != nil {
+		return *o.header.ecPartInfo, true
+	}
+	return ECPartInfo{}, false
+}
+
+// SetECPartHashes sets ordered SHA-256 hashes of parts into which payload of o
+// is erasure-coded.
+//
+//	If there are multiple container EC rules, elements should be concatenated in
+//	the rule order.
+//
+// SetECPartHashes must be called if o is of [TypeRegular] type only.
+//
+// SetECPartHashes must not be called along with [Object.SetECPartInfo].
+//
+//	Hashes must not contain all-zero elements.
+func (o *Object) SetECPartHashes(hashes [][sha256.Size]byte) {
+	o.header.ecPartHashes = hashes
+}
+
+// ECPartHashes returns ordered parts' SHA-256 hashes when o is EC-partitioned.
+// Otherwise, ECPartHashes returns nil.
+func (o Object) ECPartHashes() [][sha256.Size]byte {
+	return o.header.ecPartHashes
 }

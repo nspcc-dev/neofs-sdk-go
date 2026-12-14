@@ -214,6 +214,12 @@ var (
 			protoobject.FieldHeaderSplitParentHeader: SchemeAliasObjectHeader,
 		},
 	}
+	ObjectECPartInfoScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoobject.FieldECPartInfoRuleIndex: NewMessageField("rule index", FieldTypeUint32),
+			protoobject.FieldECPartInfoPartIndex: NewMessageField("part index", FieldTypeUint32),
+		},
+	}
 	ObjectHeaderScheme = MessageScheme{
 		Fields: map[protowire.Number]MessageField{
 			protoobject.FieldHeaderVersion:         NewMessageField("version", FieldTypeNestedMessage),
@@ -229,6 +235,11 @@ var (
 			protoobject.FieldHeaderSplit:           NewMessageField("split", FieldTypeNestedMessage),
 			protoobject.FieldHeaderSessionV2:       NewMessageField("session token", FieldTypeNestedMessage),
 			protoobject.FieldHeaderExpirationTime:  NewMessageField("expiration time", FieldTypeUint64),
+			protoobject.FieldHeaderECPartInfo:      NewMessageField("EC part info", FieldTypeNestedMessage),
+			protoobject.FieldHeaderECPartHashes:    NewMessageField("EC part hashes", FieldTypeBytes),
+		},
+		BinaryFields: map[protowire.Number]BinaryFieldKind{
+			protoobject.FieldHeaderECPartHashes: BinaryFieldKindSHA256,
 		},
 		NestedMessageFields: map[protowire.Number]MessageScheme{
 			protoobject.FieldHeaderVersion:         VersionScheme,
@@ -240,6 +251,7 @@ var (
 			protoobject.FieldHeaderSessionToken:    SessionV1TokenScheme,
 			protoobject.FieldHeaderSplit:           ObjectSplitHeaderScheme,
 			protoobject.FieldHeaderSessionV2:       SessionTokenScheme,
+			protoobject.FieldHeaderECPartInfo:      ObjectECPartInfoScheme,
 		},
 	}
 	ObjectScheme = MessageScheme{
