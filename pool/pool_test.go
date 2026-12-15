@@ -1107,9 +1107,10 @@ func (l *trackingListener) Accept() (net.Conn, error) {
 
 type testLocalNodeInfoServer struct {
 	protonetmap.UnimplementedNetmapServiceServer
-	pub  []byte
-	addr string
-	fail atomic.Bool
+	pub   []byte
+	addr  string
+	fail  atomic.Bool
+	state atomic.Int32 // protonetmap.NodeInfo_State
 }
 
 func (s *testLocalNodeInfoServer) LocalNodeInfo(context.Context, *protonetmap.LocalNodeInfoRequest) (*protonetmap.LocalNodeInfoResponse, error) {
@@ -1122,6 +1123,7 @@ func (s *testLocalNodeInfoServer) LocalNodeInfo(context.Context, *protonetmap.Lo
 			NodeInfo: &protonetmap.NodeInfo{
 				PublicKey: s.pub,
 				Addresses: []string{s.addr},
+				State:     protonetmap.NodeInfo_State(s.state.Load()),
 			},
 		},
 	}, nil
@@ -1195,5 +1197,66 @@ func TestClientWrapperRestartIfUnhealthyClosesConns(t *testing.T) {
 		require.False(t, changed)
 		require.Positive(t, tl.accepted.Load())
 		require.Eventually(t, func() bool { return tl.open.Load() == 0 }, time.Second, 10*time.Millisecond)
+	})
+}
+
+func TestClientWrapperRestartIfUnhealthyMaintenance(t *testing.T) {
+	setup := func(t *testing.T) (*clientWrapper, func(protonetmap.NodeInfo_State)) {
+		tl, nodeSrv := startTestLocalNodeInfoServer(t)
+		w := newTestClientWrapper(t, tl.Addr().String())
+		require.NoError(t, w.dial(t.Context()))
+		return w, func(st protonetmap.NodeInfo_State) { nodeSrv.state.Store(int32(st)) }
+	}
+	check := func(t *testing.T, w *clientWrapper, expHealthy, expChanged bool) {
+		t.Helper()
+		healthy, changed := w.restartIfUnhealthy(t.Context())
+		require.Equal(t, expHealthy, healthy)
+		require.Equal(t, expChanged, changed)
+		require.Equal(t, expHealthy, w.isHealthy())
+	}
+
+	for _, tc := range []struct {
+		name         string
+		wasUnhealthy bool
+	}{
+		{name: "found by health check"},
+		{name: "already unhealthy", wasUnhealthy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, setState := setup(t)
+			setState(protonetmap.NodeInfo_MAINTENANCE)
+			if tc.wasUnhealthy {
+				w.setUnhealthy()
+			}
+
+			check(t, w, false, !tc.wasUnhealthy)
+			check(t, w, false, false)
+
+			setState(protonetmap.NodeInfo_ONLINE)
+			check(t, w, true, true)
+			check(t, w, true, false)
+		})
+	}
+
+	t.Run("single node", func(t *testing.T) {
+		w, setState := setup(t)
+		w.prm.singleNode = true
+		setState(protonetmap.NodeInfo_MAINTENANCE)
+		check(t, w, true, false)
+
+		w.setUnhealthy()
+		check(t, w, true, true)
+	})
+
+	t.Run("other states", func(t *testing.T) {
+		w, setState := setup(t)
+		for _, st := range []protonetmap.NodeInfo_State{
+			protonetmap.NodeInfo_UNSPECIFIED,
+			protonetmap.NodeInfo_ONLINE,
+			protonetmap.NodeInfo_OFFLINE,
+		} {
+			setState(st)
+			check(t, w, true, false)
+		}
 	})
 }
