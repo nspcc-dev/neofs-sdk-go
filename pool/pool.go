@@ -287,8 +287,9 @@ func (c *clientWrapper) restartIfUnhealthy(ctx context.Context) (healthy, change
 		wasHealthy = true
 	}
 
-	_, err = cl.EndpointInfo(ctx, sdkClient.PrmEndpointInfo{})
-	if err != nil {
+	info, err := cl.EndpointInfo(ctx, sdkClient.PrmEndpointInfo{})
+	// old nodes always report OFFLINE, so check MAINTENANCE only
+	if err != nil || (!c.prm.singleNode && info.NodeInfo().IsMaintenance()) {
 		c.setUnhealthy()
 		return false, wasHealthy
 	}
