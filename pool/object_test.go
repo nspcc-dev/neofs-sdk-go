@@ -116,9 +116,10 @@ type mockedClientWrapper struct {
 	addr string
 }
 
-func (x mockedClientWrapper) isHealthy() bool { return true }
-func (x mockedClientWrapper) setUnhealthy()   { panic("must not be called") }
-func (x mockedClientWrapper) address() string { return x.addr }
+func (x mockedClientWrapper) isHealthy() bool       { return true }
+func (x mockedClientWrapper) setUnhealthy()         { panic("must not be called") }
+func (x mockedClientWrapper) onHealthChange(func()) {}
+func (x mockedClientWrapper) address() string       { return x.addr }
 func (x mockedClientWrapper) SetNodeSession(*session.Object, neofscrypto.PublicKey) {
 	panic("must not be called")
 }
@@ -127,8 +128,8 @@ func (x mockedClientWrapper) GetNodeSession(neofscrypto.PublicKey) *session.Obje
 }
 func (x mockedClientWrapper) ResetSessions()             { panic("must not be called") }
 func (x mockedClientWrapper) dial(context.Context) error { return nil }
-func (x mockedClientWrapper) restartIfUnhealthy(context.Context) (bool, bool) {
-	return true, false
+func (x mockedClientWrapper) restartIfUnhealthy(context.Context) bool {
+	return true
 }
 func (x mockedClientWrapper) getClient() (sdkClientInterface, error) { panic("must not be called") }
 func (x mockedClientWrapper) getRawClient() (*client.Client, error)  { panic("must not be called") }

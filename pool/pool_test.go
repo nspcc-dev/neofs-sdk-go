@@ -75,6 +75,26 @@ func TestBuildPoolClientFailed(t *testing.T) {
 	}
 }
 
+func TestDialOneClientBuildFailed(t *testing.T) {
+	nodes := []NodeParam{
+		{1, anyValidPeerAddress(0), 1},
+		{1, anyValidPeerAddress(1), 1},
+	}
+	buildErr := errors.New("build error")
+
+	opts := InitParameters{signer: usertest.User().RFC6979, nodeParams: nodes}
+	opts.setClientBuilder(func(addr string) (internalClient, error) {
+		if addr == nodes[1].address {
+			return nil, buildErr
+		}
+		return newMockClient(addr, neofscryptotest.Signer()), nil
+	})
+
+	p, err := NewPool(opts)
+	require.NoError(t, err)
+	require.ErrorIs(t, p.Dial(t.Context()), buildErr)
+}
+
 func TestBuildPoolOneNodeFailed(t *testing.T) {
 	nodes := []NodeParam{
 		{1, anyValidPeerAddress(0), 1},
@@ -873,6 +893,8 @@ type dialCloseOnlyClient struct {
 }
 
 func (x dialCloseOnlyClient) dial(context.Context) error { return nil }
+func (x dialCloseOnlyClient) isHealthy() bool            { return true }
+func (x dialCloseOnlyClient) onHealthChange(func())      {}
 func (x dialCloseOnlyClient) Close() error               { return x.closeErr }
 
 func TestPool_Close(t *testing.T) {
@@ -1165,6 +1187,12 @@ func newTestClientWrapper(t testing.TB, addr string) *clientWrapper {
 	return w
 }
 
+func restartIfUnhealthy(t testing.TB, w *clientWrapper) (healthy, changed bool) {
+	w.onHealthChange(func() { changed = true })
+	healthy = w.restartIfUnhealthy(t.Context())
+	return healthy, changed
+}
+
 func TestClientWrapperRestartIfUnhealthyClosesConns(t *testing.T) {
 	t.Run("closes replaced client", func(t *testing.T) {
 		tl, _ := startTestLocalNodeInfoServer(t)
@@ -1175,7 +1203,7 @@ func TestClientWrapperRestartIfUnhealthyClosesConns(t *testing.T) {
 		require.NotNil(t, oldConn)
 
 		w.setUnhealthy()
-		healthy, changed := w.restartIfUnhealthy(t.Context())
+		healthy, changed := restartIfUnhealthy(t, w)
 		require.True(t, healthy)
 		require.True(t, changed)
 
@@ -1192,7 +1220,7 @@ func TestClientWrapperRestartIfUnhealthyClosesConns(t *testing.T) {
 		w := newTestClientWrapper(t, tl.Addr().String())
 
 		w.setUnhealthy()
-		healthy, changed := w.restartIfUnhealthy(t.Context())
+		healthy, changed := restartIfUnhealthy(t, w)
 		require.False(t, healthy)
 		require.False(t, changed)
 		require.Positive(t, tl.accepted.Load())
@@ -1209,7 +1237,7 @@ func TestClientWrapperRestartIfUnhealthyMaintenance(t *testing.T) {
 	}
 	check := func(t *testing.T, w *clientWrapper, expHealthy, expChanged bool) {
 		t.Helper()
-		healthy, changed := w.restartIfUnhealthy(t.Context())
+		healthy, changed := restartIfUnhealthy(t, w)
 		require.Equal(t, expHealthy, healthy)
 		require.Equal(t, expChanged, changed)
 		require.Equal(t, expHealthy, w.isHealthy())
@@ -1258,5 +1286,151 @@ func TestClientWrapperRestartIfUnhealthyMaintenance(t *testing.T) {
 			setState(st)
 			check(t, w, true, false)
 		}
+	})
+}
+
+func newTestPoolWithWeights(t testing.TB, weights ...float64) (*Pool, []*mockClient) {
+	t.Helper()
+
+	nodes := make([]NodeParam, len(weights))
+	for i := range weights {
+		nodes[i] = NewNodeParam(1, anyValidPeerAddress(uint(i)), weights[i])
+	}
+
+	clients := make([]*mockClient, 0, len(weights))
+	opts := InitParameters{
+		signer:                  usertest.User().RFC6979,
+		nodeParams:              nodes,
+		clientRebalanceInterval: time.Hour,
+	}
+	opts.setClientBuilder(func(addr string) (internalClient, error) {
+		c := newMockClient(addr, neofscryptotest.Signer())
+		clients = append(clients, c)
+		return c, nil
+	})
+
+	p, err := NewPool(opts)
+	require.NoError(t, err)
+	require.NoError(t, p.Dial(t.Context()))
+
+	return p, clients
+}
+
+func TestPoolWeightsFollowHealth(t *testing.T) {
+	const calls = 1000
+
+	requireOnly := func(t *testing.T, p *Pool, exp *mockClient) {
+		t.Helper()
+		for range calls {
+			cp, err := p.connection()
+			require.NoError(t, err)
+			require.Equal(t, exp.address(), cp.address())
+		}
+	}
+
+	t.Run("heavier node is down", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 9, 1)
+		clients[0].errOnEndpointInfo()
+		for range mockErrorThreshold {
+			clients[0].updateErrorRate(errors.New("any error"))
+		}
+		require.False(t, clients[0].isHealthy())
+		requireOnly(t, p, clients[1])
+
+		p.updateNodesHealth(t.Context())
+		requireOnly(t, p, clients[1])
+
+		clients[0].errorOnEndpointInfo = false
+		clients[1].errOnEndpointInfo()
+		p.updateNodesHealth(t.Context())
+		requireOnly(t, p, clients[0])
+	})
+
+	t.Run("node is down on dial", func(t *testing.T) {
+		lis, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		down := lis.Addr().String()
+		require.NoError(t, lis.Close())
+
+		healthy := newMockClient(anyValidPeerAddress(1), neofscryptotest.Signer())
+		opts := InitParameters{
+			signer:                  usertest.User().RFC6979,
+			nodeParams:              []NodeParam{NewNodeParam(1, down, 9), NewNodeParam(1, healthy.address(), 1)},
+			clientRebalanceInterval: time.Hour,
+		}
+		opts.setClientBuilder(func(addr string) (internalClient, error) {
+			if addr == down {
+				return newTestClientWrapper(t, addr), nil
+			}
+			return healthy, nil
+		})
+
+		p, err := NewPool(opts)
+		require.NoError(t, err)
+		require.NoError(t, p.Dial(t.Context()))
+		requireOnly(t, p, healthy)
+	})
+
+	t.Run("respects weights of healthy nodes", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 1e9, 3, 1)
+		clients[0].setUnhealthy()
+
+		const n = 10000
+		got := make(map[string]int)
+		for range n {
+			cp, err := p.connection()
+			require.NoError(t, err)
+			got[cp.address()]++
+		}
+		require.Zero(t, got[clients[0].address()])
+		require.InDelta(t, 0.75, float64(got[clients[1].address()])/n, 0.05)
+		require.InDelta(t, 0.25, float64(got[clients[2].address()])/n, 0.05)
+	})
+
+	t.Run("zero weight", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 1, 0)
+		clients[0].setUnhealthy()
+		requireOnly(t, p, clients[1])
+
+		clients[0].setHealthy()
+		requireOnly(t, p, clients[0])
+	})
+
+	t.Run("all weights are zero", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 0, 0)
+		clients[0].setUnhealthy()
+		requireOnly(t, p, clients[1])
+	})
+
+	t.Run("concurrent changes", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 1, 1, 1, 1)
+		var wg sync.WaitGroup
+		for _, c := range clients[1:] {
+			for range 4 {
+				wg.Go(func() {
+					for range 100 {
+						c.setHealthy()
+						c.setUnhealthy()
+						_, _ = p.connection()
+					}
+				})
+			}
+		}
+		wg.Wait()
+		for _, c := range clients[1:] {
+			c.setUnhealthy()
+		}
+		for range calls {
+			require.Zero(t, p.innerPools[0].sampler.next())
+		}
+	})
+
+	t.Run("all nodes are down", func(t *testing.T) {
+		p, clients := newTestPoolWithWeights(t, 9, 1)
+		for _, c := range clients {
+			c.setUnhealthy()
+		}
+		_, err := p.connection()
+		require.ErrorIs(t, err, ErrUnhealthy)
 	})
 }
