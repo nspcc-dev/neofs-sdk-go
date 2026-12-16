@@ -13,6 +13,7 @@ Bugs fixed:
  * Double brackets in IPv6 endpoint addresses with no explicit port (#922)
  * Pool health check returning nodes under maintenance to rotation (#945)
  * Pool returning ErrUnhealthy while there is a healthy node of the same priority (#944)
+ * Pool read operations failing instead of switching to another node when the selected one is unavailable (#915)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

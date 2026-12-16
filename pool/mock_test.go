@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
@@ -33,7 +34,24 @@ type mockClient struct {
 	errorOnNetworkInfo   bool
 	errOnGetObject       error
 	errOnPutObject       error
+	errOnDeleteObject    error
+	// for read operations other than object GET
+	errOnRead       error
+	transportIsDown atomic.Bool
+	noClient        atomic.Bool
+
+	// object GET, DELETE and operations failing with errOnRead
+	calls atomic.Uint32
 }
+
+// called counts the operation finished with err.
+func (m *mockClient) called(err error) error {
+	m.calls.Add(1)
+	m.updateErrorRate(err)
+	return err
+}
+
+func (m *mockClient) transportDown() bool { return m.transportIsDown.Load() }
 
 func (m *mockClient) DialEndpoint(_ context.Context, _ string) error {
 	if m.errorOnDial {
@@ -43,8 +61,7 @@ func (m *mockClient) DialEndpoint(_ context.Context, _ string) error {
 }
 
 func (m *mockClient) BalanceGet(_ context.Context, _ client.PrmBalanceGet) (accounting.Decimal, error) {
-	// TODO implement me
-	panic("implement me")
+	return accounting.Decimal{}, m.called(m.errOnRead)
 }
 
 func (m *mockClient) ContainerPut(_ context.Context, _ container.Container, _ neofscrypto.Signer, _ client.PrmContainerPut) (cid.ID, error) {
@@ -53,13 +70,11 @@ func (m *mockClient) ContainerPut(_ context.Context, _ container.Container, _ ne
 }
 
 func (m *mockClient) ContainerGet(_ context.Context, _ cid.ID, _ client.PrmContainerGet) (container.Container, error) {
-	// TODO implement me
-	panic("implement me")
+	return container.Container{}, m.called(m.errOnRead)
 }
 
 func (m *mockClient) ContainerList(_ context.Context, _ user.ID, _ client.PrmContainerList) ([]cid.ID, error) {
-	// TODO implement me
-	panic("implement me")
+	return nil, m.called(m.errOnRead)
 }
 
 func (m *mockClient) ContainerDelete(_ context.Context, _ cid.ID, _ neofscrypto.Signer, _ client.PrmContainerDelete) error {
@@ -68,8 +83,7 @@ func (m *mockClient) ContainerDelete(_ context.Context, _ cid.ID, _ neofscrypto.
 }
 
 func (m *mockClient) ContainerEACL(_ context.Context, _ cid.ID, _ client.PrmContainerEACL) (eacl.Table, error) {
-	// TODO implement me
-	panic("implement me")
+	return eacl.Table{}, m.called(m.errOnRead)
 }
 
 func (m *mockClient) ContainerSetEACL(_ context.Context, _ eacl.Table, _ user.Signer, _ client.PrmContainerSetEACL) error {
@@ -96,6 +110,10 @@ func (*mockClient) DeleteContainerAttribute(context.Context, neofscrypto.Signer,
 func (m *mockClient) NetworkInfo(_ context.Context, _ client.PrmNetworkInfo) (netmap.NetworkInfo, error) {
 	var ni netmap.NetworkInfo
 
+	if err := m.called(m.errOnRead); err != nil {
+		return ni, err
+	}
+
 	if m.errorOnNetworkInfo {
 		err := errors.New("endpoint info")
 		m.updateErrorRate(err)
@@ -110,8 +128,7 @@ func (m *mockClient) NetworkInfo(_ context.Context, _ client.PrmNetworkInfo) (ne
 }
 
 func (m *mockClient) NetMapSnapshot(_ context.Context, _ client.PrmNetMapSnapshot) (netmap.NetMap, error) {
-	// TODO implement me
-	panic("implement me")
+	return netmap.NetMap{}, m.called(m.errOnRead)
 }
 
 func (m *mockClient) ObjectPutInit(_ context.Context, _ object.Object, _ user.Signer, _ client.PrmObjectPutInit) (client.ObjectWriter, error) {
@@ -121,23 +138,31 @@ func (m *mockClient) ObjectPutInit(_ context.Context, _ object.Object, _ user.Si
 func (m *mockClient) ObjectGetInit(_ context.Context, _ cid.ID, _ oid.ID, _ user.Signer, _ client.PrmObjectGet) (object.Object, *client.PayloadReader, error) {
 	var hdr object.Object
 	var pl client.PayloadReader
-	m.updateErrorRate(m.errOnGetObject)
 
-	return hdr, &pl, m.errOnGetObject
+	return hdr, &pl, m.called(m.errOnGetObject)
 }
 
 func (m *mockClient) ObjectHead(_ context.Context, _ cid.ID, _ oid.ID, _ user.Signer, _ client.PrmObjectHead) (*object.Object, error) {
-	// TODO implement me
-	panic("implement me")
+	if err := m.called(m.errOnRead); err != nil {
+		return nil, err
+	}
+	return new(object.Object), nil
 }
 
 func (m *mockClient) ObjectDelete(_ context.Context, _ cid.ID, _ oid.ID, _ user.Signer, _ client.PrmObjectDelete) (oid.ID, error) {
-	return oid.ID{}, nil
+	return oid.ID{}, m.called(m.errOnDeleteObject)
 }
 
+var (
+	mockSearchItems  = []client.SearchResultItem{{ID: oid.ID{1}}, {ID: oid.ID{2}}}
+	mockSearchCursor = "next"
+)
+
 func (m *mockClient) SearchObjects(context.Context, cid.ID, object.SearchFilters, []string, string, neofscrypto.Signer, client.SearchObjectsOptions) ([]client.SearchResultItem, string, error) {
-	// TODO implement me
-	panic("implement me")
+	if err := m.called(m.errOnRead); err != nil {
+		return nil, "", err
+	}
+	return mockSearchItems, mockSearchCursor, nil
 }
 
 func (m *mockClient) SessionCreate(_ context.Context, signer user.Signer, _ client.PrmSessionCreate) (*client.ResSessionCreate, error) {
@@ -229,6 +254,9 @@ func (m *mockClient) restartIfUnhealthy(ctx context.Context) bool {
 }
 
 func (m *mockClient) getClient() (sdkClientInterface, error) {
+	if m.noClient.Load() {
+		return nil, errPoolClientUnhealthy
+	}
 	return m, nil
 }
 
