@@ -50,7 +50,6 @@ func TestHealthyReweight(t *testing.T) {
 	var (
 		weights = []float64{0.9, 0.1}
 		names   = []string{"node0", "node1"}
-		buffer  = make([]float64, len(weights))
 	)
 
 	cache, err := newCache(defaultSessionCacheSize)
@@ -62,14 +61,15 @@ func TestHealthyReweight(t *testing.T) {
 	client2 := newMockClient(names[1], neofscryptotest.Signer())
 
 	inner := &innerPool{
-		sampler: newSampler(weights, rand.New(rand.NewSource(0))),
 		clients: []internalClient{client1, client2},
+		weights: weights,
 	}
+	inner.trackHealth()
+	inner.sampler = newSampler(weights, rand.New(rand.NewSource(0)))
 	p := &Pool{
-		innerPools:      []*innerPool{inner},
-		cache:           cache,
-		signer:          usertest.User(),
-		rebalanceParams: rebalanceParameters{nodesParams: []*nodesParam{{weights: weights}}},
+		innerPools: []*innerPool{inner},
+		cache:      cache,
+		signer:     usertest.User(),
 	}
 
 	// check getting first node connection before rebalance happened
@@ -78,7 +78,7 @@ func TestHealthyReweight(t *testing.T) {
 	mock0 := connection0.(*mockClient)
 	require.Equal(t, names[0], mock0.address())
 
-	p.updateInnerNodesHealth(context.TODO(), 0, buffer)
+	p.updateInnerNodesHealth(context.TODO(), 0)
 
 	connection1, err := p.connection()
 	require.NoError(t, err)
@@ -86,44 +86,36 @@ func TestHealthyReweight(t *testing.T) {
 	require.Equal(t, names[1], mock1.address())
 
 	// enabled first node again
-	inner.lock.Lock()
-	inner.clients[0] = newMockClient(names[0], neofscryptotest.Signer())
-	inner.lock.Unlock()
+	client1.errorOnEndpointInfo = false
 
-	p.updateInnerNodesHealth(context.TODO(), 0, buffer)
-	inner.sampler = newSampler(weights, rand.New(rand.NewSource(0)))
-
-	connection0, err = p.connection()
-	require.NoError(t, err)
-	mock0 = connection0.(*mockClient)
-	require.Equal(t, names[0], mock0.address())
+	p.updateInnerNodesHealth(context.TODO(), 0)
+	require.Equal(t, newSampler(weights, safeRand{}), inner.sampler)
 }
 
 func TestHealthyNoReweight(t *testing.T) {
 	var (
 		weights = []float64{0.9, 0.1}
 		names   = []string{"node0", "node1"}
-		buffer  = make([]float64, len(weights))
 	)
 
-	sampl := newSampler(weights, rand.New(rand.NewSource(0)))
 	inner := &innerPool{
-		sampler: sampl,
 		clients: []internalClient{
 			newMockClient(names[0], neofscryptotest.Signer()),
 			newMockClient(names[1], neofscryptotest.Signer()),
 		},
+		weights: weights,
 	}
+	inner.trackHealth()
+	sampl := inner.sampler
 	p := &Pool{
-		innerPools:      []*innerPool{inner},
-		rebalanceParams: rebalanceParameters{nodesParams: []*nodesParam{{weights: weights}}},
+		innerPools: []*innerPool{inner},
 	}
 
-	p.updateInnerNodesHealth(context.TODO(), 0, buffer)
+	p.updateInnerNodesHealth(context.TODO(), 0)
 
 	inner.lock.RLock()
 	defer inner.lock.RUnlock()
-	require.Equal(t, inner.sampler, sampl)
+	require.Same(t, sampl, inner.sampler)
 }
 
 func TestSamplerSafety(t *testing.T) {

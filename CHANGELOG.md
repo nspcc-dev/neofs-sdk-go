@@ -12,6 +12,7 @@ Bugs fixed:
  * Context errors of unary client RPCs not matching context.Canceled/DeadlineExceeded (#923)
  * Double brackets in IPv6 endpoint addresses with no explicit port (#922)
  * Pool health check returning nodes under maintenance to rotation (#945)
+ * Pool returning ErrUnhealthy while there is a healthy node of the same priority (#944)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

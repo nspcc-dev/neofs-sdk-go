@@ -222,16 +222,10 @@ func (m *mockClient) dial(context.Context) error {
 	return nil
 }
 
-func (m *mockClient) restartIfUnhealthy(ctx context.Context) (healthy bool, changed bool) {
+func (m *mockClient) restartIfUnhealthy(ctx context.Context) bool {
 	_, err := m.EndpointInfo(ctx, client.PrmEndpointInfo{})
-	healthy = err == nil
-	changed = healthy != m.isHealthy()
-	if healthy {
-		m.setHealthy()
-	} else {
-		m.setUnhealthy()
-	}
-	return
+	m.setHealth(err == nil)
+	return err == nil
 }
 
 func (m *mockClient) getClient() (sdkClientInterface, error) {

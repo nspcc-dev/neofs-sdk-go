@@ -94,7 +94,7 @@ type internalClient interface {
 	// see clientWrapper.dial.
 	dial(ctx context.Context) error
 	// see clientWrapper.restartIfUnhealthy.
-	restartIfUnhealthy(ctx context.Context) (bool, bool)
+	restartIfUnhealthy(ctx context.Context) bool
 
 	getClient() (sdkClientInterface, error)
 	getRawClient() (*sdkClient.Client, error)
@@ -106,6 +106,9 @@ type clientStatus interface {
 	isHealthy() bool
 	// setUnhealthy marks client as unhealthy.
 	setUnhealthy()
+	// onHealthChange sets handler of health status changes. Must be called
+	// before concurrent use of the client.
+	onHealthChange(func())
 }
 
 // errPoolClientUnhealthy is an error to indicate that client in pool is unhealthy.
@@ -130,8 +133,9 @@ func (fakeThrottler) Current() int64 { return 0 }
 
 // clientStatusMonitor count error rate and other statistics for connection.
 type clientStatusMonitor struct {
-	healthy *atomic.Bool
-	errThr  errorThrottler
+	healthy       *atomic.Bool
+	healthChanged func()
+	errThr        errorThrottler
 }
 
 func newClientStatusMonitor(errorThreshold uint32, thresholdWindowSize time.Duration) clientStatusMonitor {
@@ -255,16 +259,14 @@ func (c *clientWrapper) dial(ctx context.Context) error {
 }
 
 // restartIfUnhealthy checks healthy status of client and recreate it if status is unhealthy.
-// Return current healthy status and indicating if status was changed by this function call.
-func (c *clientWrapper) restartIfUnhealthy(ctx context.Context) (healthy, changed bool) {
-	var wasHealthy bool
-
+// Returns current healthy status.
+func (c *clientWrapper) restartIfUnhealthy(ctx context.Context) bool {
 	cl, err := c.getRawClient()
 	if err != nil {
 		cl, err = c.prm.getNewClient(c.statisticMiddleware)
 		if err != nil {
 			c.setUnhealthy()
-			return false, wasHealthy
+			return false
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, c.prm.dialTimeout)
@@ -272,7 +274,7 @@ func (c *clientWrapper) restartIfUnhealthy(ctx context.Context) (healthy, change
 
 		if err := cl.DialEndpoint(ctx, c.prm.address); err != nil {
 			c.setUnhealthy()
-			return false, wasHealthy
+			return false
 		}
 
 		c.clientMutex.Lock()
@@ -283,19 +285,17 @@ func (c *clientWrapper) restartIfUnhealthy(ctx context.Context) (healthy, change
 		if old != nil {
 			_ = old.Close()
 		}
-	} else {
-		wasHealthy = true
 	}
 
 	info, err := cl.EndpointInfo(ctx, sdkClient.PrmEndpointInfo{})
 	// old nodes always report OFFLINE, so check MAINTENANCE only
 	if err != nil || (!c.prm.singleNode && info.NodeInfo().IsMaintenance()) {
 		c.setUnhealthy()
-		return false, wasHealthy
+		return false
 	}
 
 	c.setHealthy()
-	return true, !wasHealthy
+	return true
 }
 
 func (c *clientWrapper) getClient() (sdkClientInterface, error) {
@@ -343,11 +343,21 @@ func (c *clientStatusMonitor) isHealthy() bool {
 }
 
 func (c *clientStatusMonitor) setHealthy() {
-	c.healthy.Store(true)
+	c.setHealth(true)
 }
 
 func (c *clientStatusMonitor) setUnhealthy() {
-	c.healthy.Store(false)
+	c.setHealth(false)
+}
+
+func (c *clientStatusMonitor) setHealth(healthy bool) {
+	if c.healthy.Swap(healthy) != healthy && c.healthChanged != nil {
+		c.healthChanged()
+	}
+}
+
+func (c *clientStatusMonitor) onHealthChange(f func()) {
+	c.healthChanged = f
 }
 
 func (c *clientStatusMonitor) updateErrorRate(err error) {
@@ -507,10 +517,9 @@ func (x *InitParameters) DisableSessionV2Delegation() {
 }
 
 type rebalanceParameters struct {
-	nodesParams               []*nodesParam
-	nodeRequestTimeout        time.Duration
-	clientRebalanceInterval   time.Duration
-	sessionExpirationDuration uint64
+	nodesParams             []*nodesParam
+	nodeRequestTimeout      time.Duration
+	clientRebalanceInterval time.Duration
 }
 
 type nodesParam struct {
@@ -600,6 +609,7 @@ type innerPool struct {
 	lock    sync.RWMutex
 	sampler *sampler
 	clients []internalClient
+	weights []float64 // configured, regardless of health
 }
 
 const (
@@ -728,10 +738,9 @@ func NewPool(options InitParameters) (*Pool, error) {
 	pool.useV2Sessions = options.useV2Sessions
 	pool.disableDelegateSessionV2 = options.disableSessionV2Delegation
 	pool.rebalanceParams = rebalanceParameters{
-		nodesParams:               nodesParams,
-		nodeRequestTimeout:        options.healthcheckTimeout,
-		clientRebalanceInterval:   options.clientRebalanceInterval,
-		sessionExpirationDuration: options.sessionExpirationDuration,
+		nodesParams:             nodesParams,
+		nodeRequestTimeout:      options.healthcheckTimeout,
+		clientRebalanceInterval: options.clientRebalanceInterval,
 	}
 	pool.clientBuilder = options.clientBuilder
 	pool.statisticCallback = options.statisticCallback
@@ -741,7 +750,7 @@ func NewPool(options InitParameters) (*Pool, error) {
 
 // Dial establishes a connection to the servers from the NeoFS network.
 // It also starts a routine that checks the health of the nodes and
-// updates the weights of the nodes for balancing.
+// restores connections to the unhealthy ones.
 // Returns an error describing failure reason.
 //
 // If failed, the Pool SHOULD NOT be used.
@@ -759,30 +768,35 @@ func (p *Pool) Dial(ctx context.Context) error {
 		for j, addr := range params.addresses {
 			clients[j], err = p.clientBuilder(addr)
 			if err != nil {
-				if p.logger != nil {
-					p.logger.Warn("failed to build client", zap.String("address", addr), zap.Error(err))
-				}
-				continue
+				return fmt.Errorf("build client for %s: %w", addr, err)
 			}
-			if err := clients[j].dial(ctx); err != nil {
+		}
+
+		inner[i] = &innerPool{
+			clients: clients,
+			weights: params.weights,
+		}
+	}
+
+	for _, ip := range inner {
+		for _, c := range ip.clients {
+			if err = c.dial(ctx); err != nil {
 				if p.logger != nil {
-					p.logger.Warn("failed to dial client", zap.String("address", addr), zap.Error(err))
+					p.logger.Warn("failed to dial client", zap.String("address", c.address()), zap.Error(err))
 				}
 				continue
 			}
 
 			atLeastOneHealthy = true
 		}
-		sampl := newSampler(params.weights, safeRand{})
-
-		inner[i] = &innerPool{
-			sampler: sampl,
-			clients: clients,
-		}
 	}
 
 	if !atLeastOneHealthy {
 		return fmt.Errorf("at least one node must be healthy")
+	}
+
+	for _, ip := range inner {
+		ip.trackHealth()
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -885,10 +899,6 @@ func adjustNodeParams(nodeParams []NodeParam) ([]*nodesParam, error) {
 // startRebalance runs loop to monitor connection healthy status.
 func (p *Pool) startRebalance(ctx context.Context) {
 	ticker := time.NewTimer(p.rebalanceParams.clientRebalanceInterval)
-	buffers := make([][]float64, len(p.rebalanceParams.nodesParams))
-	for i, params := range p.rebalanceParams.nodesParams {
-		buffers[i] = make([]float64, len(params.weights))
-	}
 
 	for {
 		select {
@@ -896,59 +906,76 @@ func (p *Pool) startRebalance(ctx context.Context) {
 			close(p.closedCh)
 			return
 		case <-ticker.C:
-			p.updateNodesHealth(ctx, buffers)
+			p.updateNodesHealth(ctx)
 			ticker.Reset(p.rebalanceParams.clientRebalanceInterval)
 		}
 	}
 }
 
-func (p *Pool) updateNodesHealth(ctx context.Context, buffers [][]float64) {
+func (p *Pool) updateNodesHealth(ctx context.Context) {
 	wg := sync.WaitGroup{}
 	for i := range p.innerPools {
 		wg.Go(func() {
-			p.updateInnerNodesHealth(ctx, i, buffers[i])
+			p.updateInnerNodesHealth(ctx, i)
 		})
 	}
 	wg.Wait()
 }
 
-func (p *Pool) updateInnerNodesHealth(ctx context.Context, i int, bufferWeights []float64) {
+func (p *Pool) updateInnerNodesHealth(ctx context.Context, i int) {
 	if i > len(p.innerPools)-1 {
 		return
 	}
 	pool := p.innerPools[i]
 	options := p.rebalanceParams
 
-	healthyChanged := &atomic.Bool{}
 	wg := sync.WaitGroup{}
 
-	for j, cli := range pool.clients {
+	for _, cli := range pool.clients {
 		wg.Go(func() {
 			tctx, c := context.WithTimeout(ctx, options.nodeRequestTimeout)
 			defer c()
 
-			healthy, changed := cli.restartIfUnhealthy(tctx)
-			if healthy {
-				bufferWeights[j] = options.nodesParams[i].weights[j]
-			} else {
-				bufferWeights[j] = 0
+			if !cli.restartIfUnhealthy(tctx) {
 				p.cache.DeleteByPrefix(cli.address())
 				cli.ResetSessions()
-			}
-
-			if changed {
-				healthyChanged.Store(true)
 			}
 		})
 	}
 	wg.Wait()
+}
 
-	if healthyChanged.Load() {
-		probabilities := adjustWeights(bufferWeights)
-		pool.lock.Lock()
-		pool.sampler = newSampler(probabilities, safeRand{})
-		pool.lock.Unlock()
+// trackHealth makes sampler weights follow the health of the clients.
+func (p *innerPool) trackHealth() {
+	for _, c := range p.clients {
+		c.onHealthChange(p.recountWeights)
 	}
+	p.recountWeights()
+}
+
+// recountWeights updates the sampler to select healthy clients only. Zero-weight
+// clients are used, equally, only if there are no other healthy ones.
+func (p *innerPool) recountWeights() {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+
+	var (
+		sum     float64
+		weights = make([]float64, len(p.clients))
+		equal   = make([]float64, len(p.clients))
+	)
+	for i, c := range p.clients {
+		if c.isHealthy() {
+			weights[i] = p.weights[i]
+			equal[i] = 1
+			sum += p.weights[i]
+		}
+	}
+	if sum == 0 {
+		weights = equal
+	}
+
+	p.sampler = newSampler(adjustWeights(weights), safeRand{})
 }
 
 func adjustWeights(weights []float64) []float64 {
