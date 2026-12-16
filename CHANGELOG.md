@@ -5,6 +5,7 @@
 New features:
 
 Behaviour changes:
+ * Simple API v2.29+ requests are no longer signed (#930)
 
 Improvements:
 
