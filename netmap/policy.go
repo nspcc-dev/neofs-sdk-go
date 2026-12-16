@@ -951,7 +951,7 @@ func (p *PlacementPolicy) DecodeString(s string) error {
 		return errors.New("parsed nil value")
 	}
 
-	if err := validatePolicy(*p); err != nil {
+	if err := parsed.Verify(); err != nil {
 		return fmt.Errorf("invalid policy: %w", err)
 	}
 
@@ -960,14 +960,8 @@ func (p *PlacementPolicy) DecodeString(s string) error {
 	return nil
 }
 
-var (
-	// errUnknownFilter is returned when a value of FROM in a query is unknown.
-	errUnknownFilter = errors.New("filter not found")
-	// errUnknownSelector is returned when a value of IN is unknown.
-	errUnknownSelector = errors.New("policy: selector not found")
-	// errSyntaxError is returned for errors found by ANTLR parser.
-	errSyntaxError = errors.New("policy: syntax error")
-)
+// errSyntaxError is returned for errors found by ANTLR parser.
+var errSyntaxError = errors.New("policy: syntax error")
 
 type policyVisitor struct {
 	errors []error
@@ -1185,34 +1179,6 @@ func (p *policyVisitor) VisitExpr(ctx *parser.ExprContext) any {
 	return f
 }
 
-// validatePolicy checks high-level constraints such as filter link in SELECT
-// being actually defined in FILTER section.
-func validatePolicy(p PlacementPolicy) error {
-	seenFilters := map[string]bool{}
-
-	for i := range p.filters {
-		seenFilters[p.filters[i].Name()] = true
-	}
-
-	seenSelectors := map[string]bool{}
-
-	for i := range p.selectors {
-		if flt := p.selectors[i].FilterName(); flt != mainFilterName && !seenFilters[flt] {
-			return fmt.Errorf("%w: '%s'", errUnknownFilter, flt)
-		}
-
-		seenSelectors[p.selectors[i].Name()] = true
-	}
-
-	for i := range p.replicas {
-		if sel := p.replicas[i].SelectorName(); sel != "" && !seenSelectors[sel] {
-			return fmt.Errorf("%w: '%s'", errUnknownSelector, sel)
-		}
-	}
-
-	return nil
-}
-
 func clauseFromString(s string) protonetmap.Clause {
 	switch s {
 	default:
@@ -1334,6 +1300,19 @@ func (p PlacementPolicy) Verify() error {
 		}
 		if cnrNodeCount += nodesInSet; cnrNodeCount > maxContainerNodes {
 			return fmt.Errorf("more than %d nodes in total", maxContainerNodes)
+		}
+	}
+
+	var processedFilters map[string]*Filter
+	if len(p.filters) > 0 {
+		processedFilters = make(map[string]*Filter, len(p.filters))
+		if err := validateFilters(p.filters, processedFilters, nil); err != nil {
+			return err
+		}
+	}
+	for i := range ss {
+		if flt := ss[i].FilterName(); flt != mainFilterName && processedFilters[flt] == nil {
+			return fmt.Errorf("invalid selector #%d: %w: %q", i, errFilterNotFound, flt)
 		}
 	}
 

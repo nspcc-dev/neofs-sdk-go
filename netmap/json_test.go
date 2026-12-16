@@ -17,7 +17,7 @@ type TestCase struct {
 	Name  string     `json:"name"`
 	Nodes []NodeInfo `json:"nodes"`
 	Tests map[string]struct {
-		Policy    PlacementPolicy `json:"policy"`
+		Policy    json.RawMessage `json:"policy"`
 		Pivot     []byte          `json:"pivot,omitempty"`
 		Result    [][]int         `json:"result,omitempty"`
 		Error     string          `json:"error,omitempty"`
@@ -78,10 +78,17 @@ func TestPlacementPolicy_Interopability(t *testing.T) {
 
 			for name, tt := range tc.Tests {
 				t.Run(name, func(t *testing.T) {
+					var policy PlacementPolicy
+					if err := json.Unmarshal(tt.Policy, &policy); err != nil {
+						require.Nil(t, tt.Result)
+						require.Contains(t, err.Error(), tt.Error)
+						return
+					}
+
 					var pivot cid.ID
 					copy(pivot[:], tt.Pivot)
 
-					v, err := nm.ContainerNodes(tt.Policy, pivot)
+					v, err := nm.ContainerNodes(policy, pivot)
 					if tt.Result == nil {
 						require.Error(t, err)
 						require.Contains(t, err.Error(), tt.Error)
@@ -130,13 +137,20 @@ func BenchmarkPlacementPolicyInteropability(b *testing.B) {
 
 			for name, tt := range tc.Tests {
 				b.Run(name, func(b *testing.B) {
+					var policy PlacementPolicy
+					if err := json.Unmarshal(tt.Policy, &policy); err != nil {
+						require.Nil(b, tt.Result)
+						require.Contains(b, err.Error(), tt.Error)
+						return
+					}
+
 					var pivot cid.ID
 					copy(pivot[:], tt.Pivot)
 
 					b.ReportAllocs()
 					for b.Loop() {
 						b.StartTimer()
-						v, err := nm.ContainerNodes(tt.Policy, pivot)
+						v, err := nm.ContainerNodes(policy, pivot)
 						b.StopTimer()
 						if tt.Result == nil {
 							require.Error(b, err)
@@ -174,6 +188,9 @@ func BenchmarkManySelects(b *testing.B) {
 	tt, ok := tc.Tests["Select"]
 	require.True(b, ok)
 
+	var policy PlacementPolicy
+	require.NoError(b, json.Unmarshal(tt.Policy, &policy))
+
 	var nm NetMap
 	nm.SetNodes(tc.Nodes)
 
@@ -183,7 +200,7 @@ func BenchmarkManySelects(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_, err = nm.ContainerNodes(tt.Policy, pivot)
+		_, err = nm.ContainerNodes(policy, pivot)
 		if err != nil {
 			b.FailNow()
 		}

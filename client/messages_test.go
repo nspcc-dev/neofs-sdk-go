@@ -126,19 +126,17 @@ var (
 				{Name: "selector_max", Count: 1, Clause: math.MaxInt32, Attribute: "attribute_max", Filter: "filter_max"},
 			},
 			Filters: []*protonetmap.Filter{
-				{Name: "filter1", Key: "key1", Op: 0, Value: "value1", Filters: []*protonetmap.Filter{
-					{},
-					{},
+				{Name: "filter1", Key: "key1", Op: 1, Value: "value1"},
+				{Name: "filter2", Op: 7, Filters: []*protonetmap.Filter{
+					{Name: "filter1"},
+					{Key: "key2", Op: 2, Value: "value2"},
+					{Key: "key3", Op: 3, Value: "1"},
+					{Key: "key4", Op: 4, Value: "2"},
 				}},
-				{Op: 1},
-				{Op: 2},
-				{Op: 3},
-				{Op: 4},
-				{Op: 5},
-				{Op: 6},
-				{Op: 7},
-				{Op: 8},
-				{Op: math.MaxInt32},
+				{Name: "filter_max", Op: 8, Filters: []*protonetmap.Filter{
+					{Key: "key5", Op: 5, Value: "3"},
+					{Key: "key6", Op: 6, Value: "4"},
+				}},
 			},
 			SubnetId: &protorefs.SubnetID{Value: 987533317}, // nolint:staticcheck // Test can have anything.
 		},

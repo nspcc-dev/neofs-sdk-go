@@ -75,20 +75,14 @@ func init() {
 	// filters
 	fs := make([]netmap.Filter, 2)
 	subs := make([]netmap.Filter, 2)
-	subs[0].SetName("filter_0_0")
 	subs[0].Equal("key_0_0", "val_0_0")
-	subs[1].SetName("filter_0_1")
 	subs[1].NotEqual("key_0_1", "val_0_1")
 	fs[0].SetName("filter_0")
 	fs[0].LogicalAND(subs...)
 	subs = make([]netmap.Filter, 4)
-	subs[0].SetName("filter_1_0")
 	subs[0].NumericGT("key_1_0", 1889407708985023116)
-	subs[1].SetName("filter_1_1")
 	subs[1].NumericGE("key_1_1", 1429243097315344888)
-	subs[2].SetName("filter_1_2")
 	subs[2].NumericLT("key_1_2", 3722656060317482335)
-	subs[3].SetName("filter_1_3")
 	subs[3].NumericLE("key_1_3", 1950504987705284805)
 	fs[1].SetName("filter_1")
 	fs[1].LogicalOR(subs...)
@@ -132,9 +126,9 @@ var (
 		126, 136, 127, 95, 227, 148, 120, 101, 174, 116, 191, 113, 56}
 	// corresponds to validContainer and anyECDSAPrivateKey.
 	validContainerSignatureBytes = []byte{
-		250, 14, 91, 96, 14, 125, 75, 248, 61, 68, 106, 25, 151, 126, 112, 12, 71, 0, 135, 13, 172, 116, 193, 113,
-		136, 241, 145, 201, 184, 14, 107, 63, 226, 228, 117, 55, 142, 227, 239, 87, 205, 104, 66, 72, 150, 164, 157,
-		118, 170, 143, 124, 158, 117, 110, 155, 32, 203, 81, 155, 130, 146, 78, 51, 171,
+		36, 73, 134, 109, 126, 160, 16, 57, 15, 129, 137, 68, 200, 170, 136, 187, 196, 193, 163, 210, 190, 158, 197, 82,
+		82, 148, 59, 155, 250, 239, 68, 163, 227, 93, 177, 154, 43, 130, 0, 165, 79, 174, 123, 79, 108, 221, 4, 112,
+		251, 36, 119, 17, 189, 240, 150, 229, 148, 214, 163, 174, 37, 176, 23, 32,
 	}
 	validContainerSignature = neofscrypto.NewSignatureFromRawKey(neofscrypto.ECDSA_DETERMINISTIC_SHA256,
 		anyBinECDSAPublicKey, validContainerSignatureBytes)
@@ -152,23 +146,21 @@ var validBinContainer = []byte{
 	10, 13, 95, 95, 78, 69, 79, 70, 83, 95, 95, 90, 79, 78, 69, 18, 15, 97, 110, 121, 32, 100, 111, 109,
 	97, 105, 110, 32, 122, 111, 110, 101, 42, 44, 10, 36, 95, 95, 78, 69, 79, 70, 83, 95, 95, 68, 73, 83,
 	65, 66, 76, 69, 95, 72, 79, 77, 79, 77, 79, 82, 80, 72, 73, 67, 95, 72, 65, 83, 72, 73, 78, 71,
-	18, 4, 116, 114, 117, 101, 50, 141, 3, 10, 14, 8, 1, 18, 10, 115, 101, 108, 101, 99, 116, 111, 114, 95,
+	18, 4, 116, 114, 117, 101, 50, 197, 2, 10, 14, 8, 1, 18, 10, 115, 101, 108, 101, 99, 116, 111, 114, 95,
 	48, 10, 14, 8, 2, 18, 10, 115, 101, 108, 101, 99, 116, 111, 114, 95, 49, 16, 1, 26, 39, 10, 10, 115,
 	101, 108, 101, 99, 116, 111, 114, 95, 48, 16, 1, 24, 1, 34, 11, 97, 116, 116, 114, 105, 98, 117, 116, 101,
 	95, 48, 42, 8, 102, 105, 108, 116, 101, 114, 95, 48, 26, 39, 10, 10, 115, 101, 108, 101, 99, 116, 111, 114,
 	95, 49, 16, 2, 24, 2, 34, 11, 97, 116, 116, 114, 105, 98, 117, 116, 101, 95, 49, 42, 8, 102, 105, 108,
-	116, 101, 114, 95, 49, 34, 80, 10, 8, 102, 105, 108, 116, 101, 114, 95, 48, 24, 8, 42, 32, 10, 10, 102,
-	105, 108, 116, 101, 114, 95, 48, 95, 48, 18, 7, 107, 101, 121, 95, 48, 95, 48, 24, 1, 34, 7, 118, 97,
-	108, 95, 48, 95, 48, 42, 32, 10, 10, 102, 105, 108, 116, 101, 114, 95, 48, 95, 49, 18, 7, 107, 101, 121,
-	95, 48, 95, 49, 24, 2, 34, 7, 118, 97, 108, 95, 48, 95, 49, 34, 196, 1, 10, 8, 102, 105, 108, 116,
-	101, 114, 95, 49, 24, 7, 42, 44, 10, 10, 102, 105, 108, 116, 101, 114, 95, 49, 95, 48, 18, 7, 107, 101,
-	121, 95, 49, 95, 48, 24, 3, 34, 19, 49, 56, 56, 57, 52, 48, 55, 55, 48, 56, 57, 56, 53, 48, 50,
-	51, 49, 49, 54, 42, 44, 10, 10, 102, 105, 108, 116, 101, 114, 95, 49, 95, 49, 18, 7, 107, 101, 121, 95,
+	116, 101, 114, 95, 49, 34, 56, 10, 8, 102, 105, 108, 116, 101, 114, 95, 48, 24, 8, 42, 20, 18, 7, 107,
+	101, 121, 95, 48, 95, 48, 24, 1, 34, 7, 118, 97, 108, 95, 48, 95, 48, 42, 20, 18, 7, 107, 101, 121,
+	95, 48, 95, 49, 24, 2, 34, 7, 118, 97, 108, 95, 48, 95, 49, 34, 148, 1, 10, 8, 102, 105, 108, 116,
+	101, 114, 95, 49, 24, 7, 42, 32, 18, 7, 107, 101, 121, 95, 49, 95, 48, 24, 3, 34, 19, 49, 56, 56,
+	57, 52, 48, 55, 55, 48, 56, 57, 56, 53, 48, 50, 51, 49, 49, 54, 42, 32, 18, 7, 107, 101, 121, 95,
 	49, 95, 49, 24, 4, 34, 19, 49, 52, 50, 57, 50, 52, 51, 48, 57, 55, 51, 49, 53, 51, 52, 52, 56,
-	56, 56, 42, 44, 10, 10, 102, 105, 108, 116, 101, 114, 95, 49, 95, 50, 18, 7, 107, 101, 121, 95, 49, 95,
-	50, 24, 5, 34, 19, 51, 55, 50, 50, 54, 53, 54, 48, 54, 48, 51, 49, 55, 52, 56, 50, 51, 51, 53,
-	42, 44, 10, 10, 102, 105, 108, 116, 101, 114, 95, 49, 95, 51, 18, 7, 107, 101, 121, 95, 49, 95, 51, 24,
-	6, 34, 19, 49, 57, 53, 48, 53, 48, 52, 57, 56, 55, 55, 48, 53, 50, 56, 52, 56, 48, 53, 56, 137, 147, 174, 149, 12,
+	56, 56, 42, 32, 18, 7, 107, 101, 121, 95, 49, 95, 50, 24, 5, 34, 19, 51, 55, 50, 50, 54, 53, 54,
+	48, 54, 48, 51, 49, 55, 52, 56, 50, 51, 51, 53, 42, 32, 18, 7, 107, 101, 121, 95, 49, 95, 51, 24,
+	6, 34, 19, 49, 57, 53, 48, 53, 48, 52, 57, 56, 55, 55, 48, 53, 50, 56, 52, 56, 48, 53, 56, 137,
+	147, 174, 149, 12,
 }
 
 // corresponds to validContainer.
@@ -249,14 +241,14 @@ var validJSONContainer = `
     "value": "",
     "filters": [
      {
-      "name": "filter_0_0",
+      "name": "",
       "key": "key_0_0",
       "op": "EQ",
       "value": "val_0_0",
       "filters": []
      },
      {
-      "name": "filter_0_1",
+      "name": "",
       "key": "key_0_1",
       "op": "NE",
       "value": "val_0_1",
@@ -271,28 +263,28 @@ var validJSONContainer = `
     "value": "",
     "filters": [
      {
-      "name": "filter_1_0",
+      "name": "",
       "key": "key_1_0",
       "op": "GT",
       "value": "1889407708985023116",
       "filters": []
      },
      {
-      "name": "filter_1_1",
+      "name": "",
       "key": "key_1_1",
       "op": "GE",
       "value": "1429243097315344888",
       "filters": []
      },
      {
-      "name": "filter_1_2",
+      "name": "",
       "key": "key_1_2",
       "op": "LT",
       "value": "3722656060317482335",
       "filters": []
      },
      {
-      "name": "filter_1_3",
+      "name": "",
       "key": "key_1_3",
       "op": "LE",
       "value": "1950504987705284805",
@@ -356,14 +348,14 @@ func TestContainer_FromProtoMessage(t *testing.T) {
 			},
 			Filters: []*protonetmap.Filter{
 				{Name: "filter_0", Op: protonetmap.Operation_AND, Filters: []*protonetmap.Filter{
-					{Name: "filter_0_0", Key: "key_0_0", Op: protonetmap.Operation_EQ, Value: "val_0_0"},
-					{Name: "filter_0_1", Key: "key_0_1", Op: protonetmap.Operation_NE, Value: "val_0_1"},
+					{Key: "key_0_0", Op: protonetmap.Operation_EQ, Value: "val_0_0"},
+					{Key: "key_0_1", Op: protonetmap.Operation_NE, Value: "val_0_1"},
 				}},
 				{Name: "filter_1", Op: protonetmap.Operation_OR, Filters: []*protonetmap.Filter{
-					{Name: "filter_1_0", Key: "key_1_0", Op: protonetmap.Operation_GT, Value: "1889407708985023116"},
-					{Name: "filter_1_1", Key: "key_1_1", Op: protonetmap.Operation_GE, Value: "1429243097315344888"},
-					{Name: "filter_1_2", Key: "key_1_2", Op: protonetmap.Operation_LT, Value: "3722656060317482335"},
-					{Name: "filter_1_3", Key: "key_1_3", Op: protonetmap.Operation_LE, Value: "1950504987705284805"},
+					{Key: "key_1_0", Op: protonetmap.Operation_GT, Value: "1889407708985023116"},
+					{Key: "key_1_1", Op: protonetmap.Operation_GE, Value: "1429243097315344888"},
+					{Key: "key_1_2", Op: protonetmap.Operation_LT, Value: "3722656060317482335"},
+					{Key: "key_1_3", Op: protonetmap.Operation_LE, Value: "1950504987705284805"},
 				}},
 			},
 		},
@@ -411,12 +403,12 @@ func TestContainer_FromProtoMessage(t *testing.T) {
 	require.Equal(t, netmap.FilterOpAND, fs[0].Op())
 	require.Zero(t, fs[0].Value())
 	subs := fs[0].SubFilters()
-	require.Equal(t, "filter_0_0", subs[0].Name())
+	require.Zero(t, subs[0].Name())
 	require.Equal(t, "key_0_0", subs[0].Key())
 	require.Equal(t, netmap.FilterOpEQ, subs[0].Op())
 	require.Equal(t, "val_0_0", subs[0].Value())
 	require.Empty(t, subs[0].SubFilters())
-	require.Equal(t, "filter_0_1", subs[1].Name())
+	require.Zero(t, subs[1].Name())
 	require.Equal(t, "key_0_1", subs[1].Key())
 	require.Equal(t, netmap.FilterOpNE, subs[1].Op())
 	require.Equal(t, "val_0_1", subs[1].Value())
@@ -426,22 +418,22 @@ func TestContainer_FromProtoMessage(t *testing.T) {
 	require.Equal(t, netmap.FilterOpOR, fs[1].Op())
 	require.Zero(t, fs[1].Value())
 	subs = fs[1].SubFilters()
-	require.Equal(t, "filter_1_0", subs[0].Name())
+	require.Zero(t, subs[0].Name())
 	require.Equal(t, "key_1_0", subs[0].Key())
 	require.Equal(t, netmap.FilterOpGT, subs[0].Op())
 	require.Equal(t, "1889407708985023116", subs[0].Value())
 	require.Empty(t, subs[0].SubFilters())
-	require.Equal(t, "filter_1_1", subs[1].Name())
+	require.Zero(t, subs[1].Name())
 	require.Equal(t, "key_1_1", subs[1].Key())
 	require.Equal(t, netmap.FilterOpGE, subs[1].Op())
 	require.Equal(t, "1429243097315344888", subs[1].Value())
 	require.Empty(t, subs[1].SubFilters())
-	require.Equal(t, "filter_1_2", subs[2].Name())
+	require.Zero(t, subs[2].Name())
 	require.Equal(t, "key_1_2", subs[2].Key())
 	require.Equal(t, netmap.FilterOpLT, subs[2].Op())
 	require.Equal(t, "3722656060317482335", subs[2].Value())
 	require.Empty(t, subs[2].SubFilters())
-	require.Equal(t, "filter_1_3", subs[3].Name())
+	require.Zero(t, subs[3].Name())
 	require.Equal(t, "key_1_3", subs[3].Key())
 	require.Equal(t, netmap.FilterOpLE, subs[3].Op())
 	require.Equal(t, "1950504987705284805", subs[3].Value())
@@ -591,13 +583,13 @@ func TestContainer_ProtoMessage(t *testing.T) {
 	msubs := mfs[0].GetFilters()
 	require.Len(t, msubs, 2)
 	// sub#0
-	require.Equal(t, "filter_0_0", msubs[0].GetName())
+	require.Zero(t, msubs[0].GetName())
 	require.Equal(t, "key_0_0", msubs[0].GetKey())
 	require.Equal(t, protonetmap.Operation_EQ, msubs[0].GetOp())
 	require.Equal(t, "val_0_0", msubs[0].GetValue())
 	require.Zero(t, msubs[0].GetFilters())
 	// sub#1
-	require.Equal(t, "filter_0_1", msubs[1].GetName())
+	require.Zero(t, msubs[1].GetName())
 	require.Equal(t, "key_0_1", msubs[1].GetKey())
 	require.Equal(t, protonetmap.Operation_NE, msubs[1].GetOp())
 	require.Equal(t, "val_0_1", msubs[1].GetValue())
@@ -610,25 +602,25 @@ func TestContainer_ProtoMessage(t *testing.T) {
 	msubs = mfs[1].GetFilters()
 	require.Len(t, msubs, 4)
 	// sub#0
-	require.Equal(t, "filter_1_0", msubs[0].GetName())
+	require.Zero(t, msubs[0].GetName())
 	require.Equal(t, "key_1_0", msubs[0].GetKey())
 	require.Equal(t, protonetmap.Operation_GT, msubs[0].GetOp())
 	require.Equal(t, "1889407708985023116", msubs[0].GetValue())
 	require.Zero(t, msubs[0].GetFilters())
 	// sub#1
-	require.Equal(t, "filter_1_1", msubs[1].GetName())
+	require.Zero(t, msubs[1].GetName())
 	require.Equal(t, "key_1_1", msubs[1].GetKey())
 	require.Equal(t, protonetmap.Operation_GE, msubs[1].GetOp())
 	require.Equal(t, "1429243097315344888", msubs[1].GetValue())
 	require.Zero(t, msubs[1].GetFilters())
 	// sub#2
-	require.Equal(t, "filter_1_2", msubs[2].GetName())
+	require.Zero(t, msubs[2].GetName())
 	require.Equal(t, "key_1_2", msubs[2].GetKey())
 	require.Equal(t, protonetmap.Operation_LT, msubs[2].GetOp())
 	require.Equal(t, "3722656060317482335", msubs[2].GetValue())
 	require.Zero(t, msubs[2].GetFilters())
 	// sub#3
-	require.Equal(t, "filter_1_3", msubs[3].GetName())
+	require.Zero(t, msubs[3].GetName())
 	require.Equal(t, "key_1_3", msubs[3].GetKey())
 	require.Equal(t, protonetmap.Operation_LE, msubs[3].GetOp())
 	require.Equal(t, "1950504987705284805", msubs[3].GetValue())

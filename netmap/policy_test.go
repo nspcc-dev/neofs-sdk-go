@@ -2,6 +2,7 @@ package netmap_test
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,6 +211,7 @@ SELECT 1 IN City FROM SPBSSD AS SPB
 FILTER City EQ SPB AND SSD EQ true OR City EQ SPB AND Rating GE 5 AS SPBSSD`,
 
 		`REP 1
+CBF 4294967295
 SELECT * FROM *`,
 	}
 
@@ -228,11 +230,42 @@ SELECT * FROM *`,
 		`REP 1 trailing garbage`,
 		`REP 1 SELECT 0`,
 		`REP 1 SELECT ?`,
+		"REP 1\nSELECT 1 FROM MissingFilter",
+		`REP 1 IN MissingSelector`,
+		"REP 1\nFILTER @Missing AND Key EQ Val AS F",
+		"REP 1\nFILTER @Later AND Key EQ Val AS First\nFILTER Key EQ Val AS Later",
+		"REP 1\nFILTER @Self AND Key EQ Val AS Self",
+		"REP 1\nFILTER Key GT Val AS F",
+		"REP 1\nSELECT * FROM *",
+		`REP 9`,
 	}
 
 	for i := range invalidTestCases {
-		require.Error(t, p.DecodeString(invalidTestCases[i]), "#%d", i)
+		var fresh netmap.PlacementPolicy
+		require.Error(t, fresh.DecodeString(invalidTestCases[i]), "#%d", i)
 	}
+
+	t.Run("receiver with invalid policy", func(t *testing.T) {
+		var inv netmap.PlacementPolicy
+		var r netmap.ReplicaDescriptor
+		r.SetNumberOfObjects(1)
+		r.SetSelectorName("MissingSelector")
+		inv.SetReplicas([]netmap.ReplicaDescriptor{r})
+
+		require.NoError(t, inv.DecodeString("REP 1"))
+		var b strings.Builder
+		require.NoError(t, inv.WriteStringTo(&b))
+		require.Equal(t, "REP 1", b.String())
+	})
+
+	t.Run("failed decode preserves receiver", func(t *testing.T) {
+		var dst netmap.PlacementPolicy
+		require.NoError(t, dst.DecodeString("REP 2"))
+		orig := dst.Marshal()
+
+		require.Error(t, dst.DecodeString("REP 1 IN MissingSelector"))
+		require.Equal(t, orig, dst.Marshal())
+	})
 
 	t.Run("EC", testPolicyDecodeStringEC)
 }
@@ -303,14 +336,15 @@ func TestPlacementPolicy_FromProtoMessage(t *testing.T) {
 		},
 		Filters: []*protonetmap.Filter{
 			{Name: "filter_0", Op: protonetmap.Operation_AND, Filters: []*protonetmap.Filter{
-				{Name: "filter_0_0", Key: "key_0_0", Op: protonetmap.Operation_EQ, Value: "val_0_0"},
-				{Name: "filter_0_1", Key: "key_0_1", Op: protonetmap.Operation_NE, Value: "val_0_1"},
+				{Key: "key_0_0", Op: protonetmap.Operation_EQ, Value: "val_0_0"},
+				{Key: "key_0_1", Op: protonetmap.Operation_NE, Value: "val_0_1"},
 			}},
 			{Name: "filter_1", Key: "", Op: protonetmap.Operation_OR, Value: "", Filters: []*protonetmap.Filter{
-				{Name: "filter_1_0", Key: "key_1_0", Op: protonetmap.Operation_GT, Value: "1889407708985023116"},
-				{Name: "filter_1_1", Key: "key_1_1", Op: protonetmap.Operation_GE, Value: "1429243097315344888"},
-				{Name: "filter_1_2", Key: "key_1_2", Op: protonetmap.Operation_LT, Value: "3722656060317482335"},
-				{Name: "filter_1_3", Key: "key_1_3", Op: protonetmap.Operation_LE, Value: "1950504987705284805"},
+				{Name: "filter_0"},
+				{Key: "key_1_0", Op: protonetmap.Operation_GT, Value: "1889407708985023116"},
+				{Key: "key_1_1", Op: protonetmap.Operation_GE, Value: "1429243097315344888"},
+				{Key: "key_1_2", Op: protonetmap.Operation_LT, Value: "3722656060317482335"},
+				{Key: "key_1_3", Op: protonetmap.Operation_LE, Value: "1950504987705284805"},
 			}},
 		},
 		EcRules: []*protonetmap.PlacementPolicy_ECRule{
@@ -352,12 +386,13 @@ func TestPlacementPolicy_FromProtoMessage(t *testing.T) {
 	require.Equal(t, netmap.FilterOpAND, fs[0].Op())
 	require.Zero(t, fs[0].Value())
 	subs := fs[0].SubFilters()
-	require.Equal(t, "filter_0_0", subs[0].Name())
+	require.Len(t, subs, 2)
+	require.Zero(t, subs[0].Name())
 	require.Equal(t, "key_0_0", subs[0].Key())
 	require.Equal(t, netmap.FilterOpEQ, subs[0].Op())
 	require.Equal(t, "val_0_0", subs[0].Value())
 	require.Empty(t, subs[0].SubFilters())
-	require.Equal(t, "filter_0_1", subs[1].Name())
+	require.Zero(t, subs[1].Name())
 	require.Equal(t, "key_0_1", subs[1].Key())
 	require.Equal(t, netmap.FilterOpNE, subs[1].Op())
 	require.Equal(t, "val_0_1", subs[1].Value())
@@ -367,26 +402,32 @@ func TestPlacementPolicy_FromProtoMessage(t *testing.T) {
 	require.Equal(t, netmap.FilterOpOR, fs[1].Op())
 	require.Zero(t, fs[1].Value())
 	subs = fs[1].SubFilters()
-	require.Equal(t, "filter_1_0", subs[0].Name())
-	require.Equal(t, "key_1_0", subs[0].Key())
-	require.Equal(t, netmap.FilterOpGT, subs[0].Op())
-	require.Equal(t, "1889407708985023116", subs[0].Value())
+	require.Len(t, subs, 5)
+	require.Equal(t, "filter_0", subs[0].Name())
+	require.Zero(t, subs[0].Key())
+	require.Zero(t, subs[0].Op())
+	require.Zero(t, subs[0].Value())
 	require.Empty(t, subs[0].SubFilters())
-	require.Equal(t, "filter_1_1", subs[1].Name())
-	require.Equal(t, "key_1_1", subs[1].Key())
-	require.Equal(t, netmap.FilterOpGE, subs[1].Op())
-	require.Equal(t, "1429243097315344888", subs[1].Value())
+	require.Zero(t, subs[1].Name())
+	require.Equal(t, "key_1_0", subs[1].Key())
+	require.Equal(t, netmap.FilterOpGT, subs[1].Op())
+	require.Equal(t, "1889407708985023116", subs[1].Value())
 	require.Empty(t, subs[1].SubFilters())
-	require.Equal(t, "filter_1_2", subs[2].Name())
-	require.Equal(t, "key_1_2", subs[2].Key())
-	require.Equal(t, netmap.FilterOpLT, subs[2].Op())
-	require.Equal(t, "3722656060317482335", subs[2].Value())
+	require.Zero(t, subs[2].Name())
+	require.Equal(t, "key_1_1", subs[2].Key())
+	require.Equal(t, netmap.FilterOpGE, subs[2].Op())
+	require.Equal(t, "1429243097315344888", subs[2].Value())
 	require.Empty(t, subs[2].SubFilters())
-	require.Equal(t, "filter_1_3", subs[3].Name())
-	require.Equal(t, "key_1_3", subs[3].Key())
-	require.Equal(t, netmap.FilterOpLE, subs[3].Op())
-	require.Equal(t, "1950504987705284805", subs[3].Value())
+	require.Zero(t, subs[3].Name())
+	require.Equal(t, "key_1_2", subs[3].Key())
+	require.Equal(t, netmap.FilterOpLT, subs[3].Op())
+	require.Equal(t, "3722656060317482335", subs[3].Value())
 	require.Empty(t, subs[3].SubFilters())
+	require.Zero(t, subs[4].Name())
+	require.Equal(t, "key_1_3", subs[4].Key())
+	require.Equal(t, netmap.FilterOpLE, subs[4].Op())
+	require.Equal(t, "1950504987705284805", subs[4].Value())
+	require.Empty(t, subs[4].SubFilters())
 	er := val.ECRules()
 	require.Len(t, er, 2)
 	require.EqualValues(t, 1, er[0].DataPartNum())
@@ -457,6 +498,42 @@ func TestPlacementPolicy_FromProtoMessage(t *testing.T) {
 				corrupt: func(m *protonetmap.PlacementPolicy) { m.EcRules[1].MinPartNum = 8 }},
 			{name: "replicas/too many objects", err: "invalid REP rule #0: more than 8 object replicas",
 				corrupt: func(m *protonetmap.PlacementPolicy) { m.Replicas[0].Count = 9 }},
+			{name: "selectors/empty filter", err: `invalid selector #0: filter not found: ""`,
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Selectors[0].Filter = "" }},
+			{name: "selectors/unknown filter", err: `invalid selector #0: filter not found: "missing"`,
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Selectors[0].Filter = "missing" }},
+			{name: "filters/reserved name", err: "invalid filter #0: filter name is invalid: '*' is reserved",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[0].Name = "*" }},
+			{name: "filters/unnamed top", err: "invalid filter #0: unnamed top-level filter",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[0].Name = "" }},
+			{name: "filters/unknown sub-filter ref", err: "invalid filter #1: invalid sub-filter #0: filter not found",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[1].Filters[0].Name = "missing" }},
+			{name: "filters/forward sub-filter ref", err: "invalid filter #0: invalid sub-filter #2: filter not found",
+				corrupt: func(m *protonetmap.PlacementPolicy) {
+					m.Filters[0].Filters = append(m.Filters[0].Filters, &protonetmap.Filter{Name: "filter_1"})
+				}},
+			{name: "filters/named leaf sub-filter", err: "invalid filter #0: invalid sub-filter #0: filter not found",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[0].Filters[0].Name = "filter_0_0" }},
+			{name: "filters/simple with sub-filters", err: "invalid filter #0: simple filter contains sub-filters",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[0].Op = protonetmap.Operation_EQ }},
+			{name: "filters/non-numeric GT", err: "invalid filter #1: invalid sub-filter #1: invalid number: 'abc'",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[1].Filters[1].Value = "abc" }},
+			{name: "filters/non-numeric GE", err: "invalid filter #1: invalid sub-filter #2: invalid number: 'abc'",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[1].Filters[2].Value = "abc" }},
+			{name: "filters/non-numeric LT", err: "invalid filter #1: invalid sub-filter #3: invalid number: 'abc'",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[1].Filters[3].Value = "abc" }},
+			{name: "filters/non-numeric LE", err: "invalid filter #1: invalid sub-filter #4: invalid number: 'abc'",
+				corrupt: func(m *protonetmap.PlacementPolicy) { m.Filters[1].Filters[4].Value = "abc" }},
+			{name: "filters/op zero", err: "invalid filter #0: invalid filter operation: UNKNOWN",
+				corrupt: func(m *protonetmap.PlacementPolicy) {
+					m.Filters[0].Op = 0
+					m.Filters[0].Filters = nil
+				}},
+			{name: "filters/op max int32", err: "invalid filter #0: invalid filter operation: UNKNOWN",
+				corrupt: func(m *protonetmap.PlacementPolicy) {
+					m.Filters[0].Op = math.MaxInt32
+					m.Filters[0].Filters = nil
+				}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				st := val
@@ -629,8 +706,10 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 	validRs, validSs := make([]netmap.ReplicaDescriptor, 2), make([]netmap.Selector, 2)
 	validRs[0].SetSelectorName("SEL1")
 	validSs[0].SetName("SEL1")
+	validSs[0].SetFilterName("*")
 	validRs[1].SetSelectorName("SEL2")
 	validSs[1].SetName("SEL2")
+	validSs[1].SetFilterName("*")
 	validSs[0].SetNumberOfNodes(7)
 	validRs[0].SetNumberOfObjects(7)
 	validSs[1].SetNumberOfNodes(8)
@@ -700,6 +779,7 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 						sName := "SEL" + strconv.Itoa(i)
 						rs[i].SetSelectorName(sName)
 						ss[i].SetName(sName)
+						ss[i].SetFilterName("*")
 						rs[i].SetNumberOfObjects(1)
 						ss[i].SetNumberOfNodes(1)
 					}
@@ -711,6 +791,7 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 						sName := "SEL" + strconv.Itoa(i)
 						rs[i].SetSelectorName(sName)
 						ss[i].SetName(sName)
+						ss[i].SetFilterName("*")
 						rs[i].SetNumberOfObjects(1)
 						ss[i].SetNumberOfNodes(21)
 					}
@@ -724,6 +805,7 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 					sName := "SEL" + strconv.Itoa(i)
 					rs[i].SetSelectorName(sName)
 					ss[i].SetName(sName)
+					ss[i].SetFilterName("*")
 					rs[i].SetNumberOfObjects(1)
 					ss[i].SetNumberOfNodes(8)
 				}
@@ -736,6 +818,7 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 					sName := "SEL" + strconv.Itoa(i)
 					rs[i].SetSelectorName(sName)
 					ss[i].SetName(sName)
+					ss[i].SetFilterName("*")
 					rs[i].SetNumberOfObjects(1)
 					ss[i].SetNumberOfNodes(1)
 				}
@@ -751,6 +834,177 @@ func TestPlacementPolicy_Verify(t *testing.T) {
 	})
 
 	t.Run("EC", testPolicyVerifyEC)
+
+	t.Run("filters and selectors", func(t *testing.T) {
+		newBase := func() netmap.PlacementPolicy {
+			var p netmap.PlacementPolicy
+			var r netmap.ReplicaDescriptor
+			r.SetNumberOfObjects(1)
+			r.SetSelectorName("S")
+			var s netmap.Selector
+			s.SetName("S")
+			s.SetNumberOfNodes(1)
+			s.SetFilterName("F")
+			var f netmap.Filter
+			f.SetName("F")
+			f.Equal("k", "v")
+			p.SetReplicas([]netmap.ReplicaDescriptor{r})
+			p.SetSelectors([]netmap.Selector{s})
+			p.SetFilters([]netmap.Filter{f})
+			return p
+		}
+
+		for _, tc := range []struct {
+			name string
+			err  string
+			mod  func(*netmap.PlacementPolicy)
+		}{
+			{
+				name: "selector empty filter",
+				err:  `invalid selector #0: filter not found: ""`,
+				mod: func(p *netmap.PlacementPolicy) {
+					ss := p.Selectors()
+					ss[0].SetFilterName("")
+					p.SetSelectors(ss)
+				},
+			},
+			{
+				name: "selector unknown filter",
+				err:  `invalid selector #0: filter not found: "Missing"`,
+				mod: func(p *netmap.PlacementPolicy) {
+					ss := p.Selectors()
+					ss[0].SetFilterName("Missing")
+					p.SetSelectors(ss)
+				},
+			},
+			{
+				name: "reserved filter name",
+				err:  "invalid filter #0: filter name is invalid: '*' is reserved",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("*")
+					f.Equal("k", "v")
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "unnamed top-level filter",
+				err:  "invalid filter #0: unnamed top-level filter",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.Equal("k", "v")
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "unknown sub-filter ref",
+				err:  "invalid filter #0: invalid sub-filter #0: filter not found",
+				mod: func(p *netmap.PlacementPolicy) {
+					var ref netmap.Filter
+					ref.SetName("Missing")
+					var f netmap.Filter
+					f.SetName("F")
+					f.LogicalAND(ref)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "forward sub-filter ref",
+				err:  "invalid filter #0: invalid sub-filter #0: filter not found",
+				mod: func(p *netmap.PlacementPolicy) {
+					var ref netmap.Filter
+					ref.SetName("Later")
+					var first, later netmap.Filter
+					first.SetName("F")
+					first.LogicalAND(ref)
+					later.SetName("Later")
+					later.Equal("k", "v")
+					p.SetFilters([]netmap.Filter{first, later})
+				},
+			},
+			{
+				name: "named leaf sub-filter",
+				err:  "invalid filter #0: invalid sub-filter #0: filter not found",
+				mod: func(p *netmap.PlacementPolicy) {
+					var leaf netmap.Filter
+					leaf.SetName("leaf")
+					leaf.Equal("k", "v")
+					var f netmap.Filter
+					f.SetName("F")
+					f.LogicalAND(leaf)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "simple filter with sub-filters",
+				err:  "invalid filter #0: simple filter contains sub-filters",
+				mod: func(p *netmap.PlacementPolicy) {
+					var leaf, f netmap.Filter
+					leaf.Equal("k", "v")
+					f.SetName("F")
+					f.LogicalAND(leaf)
+					f.Equal("k", "v")
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "non-numeric GT",
+				err:  "invalid filter #0: invalid number: '-1'",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("F")
+					f.NumericGT("k", -1)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "non-numeric GE",
+				err:  "invalid filter #0: invalid number: '-1'",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("F")
+					f.NumericGE("k", -1)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "non-numeric LT",
+				err:  "invalid filter #0: invalid number: '-1'",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("F")
+					f.NumericLT("k", -1)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "non-numeric LE",
+				err:  "invalid filter #0: invalid number: '-1'",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("F")
+					f.NumericLE("k", -1)
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+			{
+				name: "unsupported op zero",
+				err:  "invalid filter #0: invalid filter operation: UNKNOWN",
+				mod: func(p *netmap.PlacementPolicy) {
+					var f netmap.Filter
+					f.SetName("F")
+					p.SetFilters([]netmap.Filter{f})
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := newBase()
+				require.NoError(t, p.Verify())
+				tc.mod(&p)
+				require.EqualError(t, p.Verify(), tc.err)
+			})
+		}
+	})
 
 	t.Run("initial", func(t *testing.T) {
 		assertError := func(t *testing.T, p netmap.PlacementPolicy, err string) {

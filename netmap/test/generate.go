@@ -6,8 +6,8 @@ import (
 )
 
 func filter(withInner bool) (x netmap.Filter) {
-	x.SetName("name")
 	if withInner {
+		x.SetName("name")
 		x.LogicalOR(filter(false), filter(false))
 	} else {
 		x.NumericGE("epoch", 13)

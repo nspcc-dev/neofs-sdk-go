@@ -127,20 +127,32 @@ func TestPlacementPolicy_WriteStringTo_EC(t *testing.T) {
 		netmap.NewECRule(20, 21),
 	}
 
+	p.SetContainerBackupFactor(1)
 	p.SetECRules(rs)
 	check(t, `EC 10/11
-EC 20/21`)
+EC 20/21
+CBF 1`)
+
+	var s netmap.Selector
+	s.SetName("slctr")
+	s.SetNumberOfNodes(41)
+	s.SetFilterName("*")
+	p.SetSelectors([]netmap.Selector{s})
 
 	rs[1].SetSelectorName("slctr")
 	p.SetECRules(rs)
 	check(t, `EC 10/11
-EC 20/21 IN slctr`)
+EC 20/21 IN slctr
+CBF 1
+SELECT 41 FROM * AS slctr`)
 
 	rs[0].SetMinPartNum(14)
 	rs[1].SetMinPartNum(40)
 	p.SetECRules(rs)
 	check(t, `EC 10/11 MINPARTS 14
-EC 20/21 MINPARTS 40 IN slctr`)
+EC 20/21 MINPARTS 40 IN slctr
+CBF 1
+SELECT 41 FROM * AS slctr`)
 }
 
 func testPolicyDecodeStringEC(t *testing.T) {
@@ -152,6 +164,7 @@ func testPolicyDecodeStringEC(t *testing.T) {
 			"EC 1.5/2", "EC 1/2.5",
 			"EC 1/2 MINPARTS", "EC 2/2 MINPARTS 1",
 			"EC 1/2 MINPARTS 4", "EC 1/2 MINPARTS 4294967296",
+			"EC 1/2 IN slctr",
 		} {
 			t.Run(s, func(t *testing.T) {
 				require.Error(t, new(netmap.PlacementPolicy).DecodeString(s))
@@ -195,16 +208,6 @@ func testPolicyDecodeStringEC(t *testing.T) {
 			require.Empty(t, p.Filters())
 			require.Zero(t, p.Replicas())
 		}},
-		{s: "EC 1/2 IN slctr", cmp: func(t *testing.T, p netmap.PlacementPolicy) {
-			rs := p.ECRules()
-			require.Len(t, rs, 1)
-			require.EqualValues(t, 1, rs[0].DataPartNum())
-			require.EqualValues(t, 2, rs[0].ParityPartNum())
-			require.Zero(t, p.ContainerBackupFactor())
-			require.Empty(t, p.Selectors())
-			require.Empty(t, p.Filters())
-			require.Zero(t, p.Replicas())
-		}},
 		{s: "EC 1/2 IN slctr CBF 1 SELECT 4 FROM * AS slctr", cmp: func(t *testing.T, p netmap.PlacementPolicy) {
 			rs := p.ECRules()
 			require.Len(t, rs, 1)
@@ -220,7 +223,7 @@ func testPolicyDecodeStringEC(t *testing.T) {
 			require.Empty(t, p.Filters())
 			require.Zero(t, p.Replicas())
 		}},
-		{s: "EC 1/2 IN slctr EC 3/4 CBF 5 SELECT 4 IN DISTINCT attrs FROM fltr AS slctr FILTER key GT val AS fltr", cmp: func(t *testing.T, p netmap.PlacementPolicy) {
+		{s: "EC 1/2 IN slctr EC 3/4 CBF 5 SELECT 4 IN DISTINCT attrs FROM fltr AS slctr FILTER key GT 42 AS fltr", cmp: func(t *testing.T, p netmap.PlacementPolicy) {
 			rs := p.ECRules()
 			require.Len(t, rs, 2)
 			require.EqualValues(t, 1, rs[0].DataPartNum())
@@ -240,7 +243,7 @@ func testPolicyDecodeStringEC(t *testing.T) {
 			require.Equal(t, "fltr", fs[0].Name())
 			require.Equal(t, "key", fs[0].Key())
 			require.Equal(t, netmap.FilterOpGT, fs[0].Op())
-			require.Equal(t, "val", fs[0].Value())
+			require.Equal(t, "42", fs[0].Value())
 			require.Zero(t, p.Replicas())
 		}},
 	} {
@@ -299,9 +302,11 @@ func testPolicyVerifyEC(t *testing.T) {
 	validRs[0].SetSelectorName("SEL1")
 	validSs[0].SetName("SEL1")
 	validSs[0].SetNumberOfNodes(1)
+	validSs[0].SetFilterName("*")
 	validRs[1].SetSelectorName("SEL2")
 	validSs[1].SetName("SEL2")
 	validSs[1].SetNumberOfNodes(2)
+	validSs[1].SetFilterName("*")
 
 	policy.SetECRules(validRs)
 	policy.SetSelectors(validSs)
