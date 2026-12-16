@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"math"
+	"net"
 	"testing"
 
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
@@ -331,4 +332,95 @@ func TestBuffersSlice_CopyBuffers(t *testing.T) {
 	require.EqualValues(t, 255, buf2[0])
 	dst[2][0] = 255
 	require.EqualValues(t, 255, buf3[0])
+}
+
+// countingConn counts Write calls. Vectored writes bypass Write.
+type countingConn struct {
+	*net.TCPConn
+	writes int
+}
+
+func (x *countingConn) Write(p []byte) (int, error) {
+	x.writes++
+	return x.TCPConn.Write(p)
+}
+
+func newTCPPipe(t *testing.T) (*countingConn, net.Conn) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close()
+
+	client, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	server, err := ln.Accept()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Close() })
+
+	return &countingConn{TCPConn: client.(*net.TCPConn)}, server
+}
+
+func TestBuffersSlice_WriteTo(t *testing.T) {
+	newSlice := func() iprotobuf.BuffersSlice {
+		bs := iprotobuf.NewBuffersSlice(mem.BufferSlice{
+			mem.SliceBuffer("Hello"),
+			mem.SliceBuffer(", "),
+			mem.SliceBuffer("world!"),
+		})
+		_, ok := bs.MoveNext(1)
+		require.True(t, ok)
+		return bs
+	}
+
+	t.Run("plain writer", func(t *testing.T) {
+		var w bytes.Buffer
+		n, err := newSlice().WriteTo(&w)
+		require.NoError(t, err)
+		require.EqualValues(t, 12, n)
+		require.Equal(t, "ello, world!", w.String())
+	})
+
+	t.Run("TCP connection", func(t *testing.T) {
+		w, r := newTCPPipe(t)
+		bs := newSlice()
+		n, err := bs.WriteTo(w)
+		require.NoError(t, err)
+		require.EqualValues(t, 12, n)
+		require.Zero(t, w.writes)
+		require.EqualValues(t, 12, bs.Len())
+
+		require.NoError(t, w.Close())
+		got, err := io.ReadAll(r)
+		require.NoError(t, err)
+		require.Equal(t, "ello, world!", string(got))
+	})
+
+	t.Run("TCP connection/single non-empty buffer", func(t *testing.T) {
+		w, _ := newTCPPipe(t)
+		bs := iprotobuf.NewBuffersSlice(mem.BufferSlice{
+			mem.SliceBuffer("Hello"),
+			mem.SliceBuffer{},
+		})
+		n, err := bs.WriteTo(w)
+		require.NoError(t, err)
+		require.EqualValues(t, 5, n)
+		require.NotZero(t, w.writes)
+	})
+
+	t.Run("closed TCP connection", func(t *testing.T) {
+		w, _ := newTCPPipe(t)
+		require.NoError(t, w.Close())
+		n, err := newSlice().WriteTo(w)
+		require.ErrorIs(t, err, net.ErrClosed)
+		require.Zero(t, n)
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		var w bytes.Buffer
+		n, err := iprotobuf.BuffersSlice{}.WriteTo(&w)
+		require.NoError(t, err)
+		require.Zero(t, n)
+		require.Zero(t, w.Len())
+	})
 }

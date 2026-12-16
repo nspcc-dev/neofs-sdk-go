@@ -7,6 +7,7 @@ New features:
 Behaviour changes:
 
 Improvements:
+ * Vectored writes of object payload to plain TCP connections (#950)
 
 Bugs fixed:
  * Context errors of unary client RPCs not matching context.Canceled/DeadlineExceeded (#923)

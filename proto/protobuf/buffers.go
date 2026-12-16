@@ -2,8 +2,10 @@ package protobuf
 
 import (
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"google.golang.org/grpc/mem"
 )
@@ -197,8 +199,24 @@ func (x BuffersSlice) CopyTo(buf []byte) int {
 	return n
 }
 
-// WriteTo implements [io.WriterTo] by writing all data in x into w.
+// syscallConn is a connection based on a system socket, e.g. [net.TCPConn].
+type syscallConn interface {
+	net.Conn
+	syscall.Conn
+}
+
+// WriteTo implements [io.WriterTo] by writing all data in x into w. If w is a
+// system socket connection, all the buffers are written via [net.Buffers], i.e.
+// with vectored writes if the connection supports them.
 func (x BuffersSlice) WriteTo(w io.Writer) (int64, error) {
+	if _, ok := w.(syscallConn); ok && len(x.buffers) > 1 {
+		if count := x.Count(); count > 1 {
+			bufs := make(net.Buffers, count)
+			x.CopyBuffers(bufs)
+			return bufs.WriteTo(w)
+		}
+	}
+
 	var n int64
 	for _, b := range x.buffersSeq2 {
 		n2, err := w.Write(b)
