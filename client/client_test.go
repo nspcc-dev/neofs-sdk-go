@@ -100,6 +100,8 @@ var (
 		epoch:   rand.Uint64(),
 		magic:   rand.Uint64() | 1,
 	}
+
+	v228 = version.New(2, 28).ProtoMessage()
 )
 
 // pairs service spec and implementation to-be-registered in some [grpc.Server].
@@ -158,8 +160,7 @@ func newCustomClient(t testing.TB, setPrm func(*PrmInit), overrideDialServer fun
 		return dialSrv.LocalNodeInfo(ctx, &req)
 	}
 
-	dialNetInfoSrv := newTestNetworkInfoServer()
-	dialNetInfoSrv.checkRequestAPIVersion(version.New(2, 28).ProtoMessage())
+	dialNetInfoSrv := newTestNetworkInfoServerUnsigned()
 	dialNetInfoBody := proto.Clone(validMinNetInfoResponseBody).(*protonetmap.NetworkInfoResponse_Body)
 	dialNetInfoBody.NetworkInfo.MagicNumber = testServerStateOnDial.magic
 	dialNetInfoSrv.respondWithBody(dialNetInfoBody)
@@ -1400,9 +1401,9 @@ func assertDialStatistics(t testing.TB, collected []collectedStatItem) {
 // performing communication with built test server. All operations must comply
 // with the tested service.
 //
-// If opSigner is set, the op signs requests with its signer parameter instead of
-// the [Client] one, and customStatFailures must include request signature
-// failure caused by it.
+// If noClientSigner is set, the op does not sign requests with the [Client]
+// signer (either unsigned or signing with its own signer parameter, in which
+// case customStatFailures must include request signature failure caused by it).
 func testStatistic[SRV interface {
 	setSleepDuration(time.Duration)
 	setHandlerError(error)
@@ -1411,7 +1412,7 @@ func testStatistic[SRV interface {
 	newSrv func() SRV,
 	newSvc func(t testing.TB, srv any) testService,
 	expMtd stat.Method,
-	opSigner bool,
+	noClientSigner bool,
 	customStatFailures []testedClientOp,
 	validInputCall testedClientOp,
 ) {
@@ -1447,7 +1448,7 @@ func testStatistic[SRV interface {
 		collected = nil
 	}
 
-	if !opSigner {
+	if !noClientSigner {
 		// sign request failure
 		signerCp := c.prm.signer
 		c.prm.signer = neofscryptotest.FailSigner(c.prm.signer)
@@ -1546,15 +1547,18 @@ func TestWrapCtxErr(t *testing.T) {
 
 func TestClient_DialRequestSignData(t *testing.T) {
 	t.Run("v2.29 fetches magic and signs with RequestSignData", func(t *testing.T) {
-		srv := newTestNetmapSnapshotServer()
-		c := newTestNetmapClient(t, srv)
+		var (
+			srv    = newTestDeleteContainerServer()
+			c      = newTestContainerClient(t, srv)
+			signer = neofscryptotest.Signer().RFC6979
+		)
 
 		require.Equal(t, testServerStateOnDial.magic, c.netMagic)
-		_, err := c.NetMapSnapshot(t.Context(), PrmNetMapSnapshot{})
+		err := c.ContainerDelete(t.Context(), cid.ID{}, signer, PrmContainerDelete{})
 		require.NoError(t, err)
 
 		srv.checkRequestNetworkMagic(testServerStateOnDial.magic + 1)
-		_, err = c.NetMapSnapshot(t.Context(), PrmNetMapSnapshot{})
+		err = c.ContainerDelete(t.Context(), cid.ID{}, signer, PrmContainerDelete{})
 		require.ErrorContains(t, err, "request signature")
 	})
 
@@ -1611,8 +1615,7 @@ func TestClient_DialRequestSignData(t *testing.T) {
 		dialSrv.respondWithNodePublicKey(testServerStateOnDial.pub)
 
 		netInfoErr := errors.New("network info unavailable")
-		netInfoSrv := newTestNetworkInfoServer()
-		netInfoSrv.checkRequestAPIVersion(version.New(2, 28).ProtoMessage())
+		netInfoSrv := newTestNetworkInfoServerUnsigned()
 		netInfoSrv.setHandlerError(netInfoErr)
 
 		assertFailedDialClosesConn(t, dialSrv, netInfoSrv, netInfoErr)

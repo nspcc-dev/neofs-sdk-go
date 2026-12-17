@@ -268,6 +268,14 @@ type testGetContainerServer struct {
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestGetContainerServer() *testGetContainerServer { return new(testGetContainerServer) }
 
+// newTestGetContainerServerUnsigned is the same newTestGetContainerServer but
+// requires requests to be unsigned.
+func newTestGetContainerServerUnsigned() *testGetContainerServer {
+	srv := newTestGetContainerServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
+
 func (x *testGetContainerServer) verifyRequest(req *protocontainer.GetRequest) error {
 	if err := x.testCommonUnaryServerSettings.verifyRequest(req); err != nil {
 		return err
@@ -336,6 +344,14 @@ type testListContainersServer struct {
 // Default implementation performs common verification of any request, and
 // responds with any valid message. Some methods allow to tune the behavior.
 func newTestListContainersServer() *testListContainersServer { return new(testListContainersServer) }
+
+// newTestListContainersServerUnsigned is the same newTestListContainersServer but
+// requires requests to be unsigned.
+func newTestListContainersServerUnsigned() *testListContainersServer {
+	srv := newTestListContainersServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
 
 // makes the server to assert that any request carries given owner. By default,
 // any user is accepted.
@@ -496,6 +512,14 @@ type testGetEACLServer struct {
 // request, and responds with any valid message. Some methods allow to tune the
 // behavior.
 func newTestGetEACLServer() *testGetEACLServer { return new(testGetEACLServer) }
+
+// newTestGetEACLServerUnsigned is the same newTestGetEACLServer but
+// requires requests to be unsigned.
+func newTestGetEACLServerUnsigned() *testGetEACLServer {
+	srv := newTestGetEACLServer()
+	srv.requireUnsignedRequest()
+	return srv
+}
 
 func (x *testGetEACLServer) verifyRequest(req *protocontainer.GetExtendedACLRequest) error {
 	if err := x.testCommonUnaryServerSettings.verifyRequest(req); err != nil {
@@ -1047,13 +1071,26 @@ func TestClient_ContainerGet(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestGetContainerServer()
-				c := newTestContainerClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestGetContainerServerUnsigned()
+					c := newTestContainerClient(t, srv)
 
-				srv.checkRequestContainerID(anyID)
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.ContainerGet(ctx, anyID, PrmContainerGet{})
-				require.NoError(t, err)
+					srv.checkRequestContainerID(anyID)
+					_, err := c.ContainerGet(ctx, anyID, PrmContainerGet{})
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestGetContainerServer()
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultContainerService(t, srv))
+					srv.checkRequestAPIVersion(v228)
+
+					srv.checkRequestContainerID(anyID)
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.ContainerGet(ctx, anyID, PrmContainerGet{})
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -1067,7 +1104,7 @@ func TestClient_ContainerGet(t *testing.T) {
 						{name: "full", body: validFullGetContainerResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestGetContainerServer()
+							srv := newTestGetContainerServerUnsigned()
 							c := newTestContainerClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -1078,7 +1115,7 @@ func TestClient_ContainerGet(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestGetContainerServer, newTestContainerClient, func(c *Client) error {
+					testStatusResponses(t, newTestGetContainerServerUnsigned, newTestContainerClient, func(c *Client) error {
 						_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
 						return err
 					})
@@ -1193,7 +1230,7 @@ func TestClient_ContainerGet(t *testing.T) {
 						})
 					}
 
-					testInvalidResponseBodies(t, newTestGetContainerServer, newTestContainerClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestGetContainerServerUnsigned, newTestContainerClient, tcs, func(c *Client) error {
 						_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
 						return err
 					})
@@ -1202,26 +1239,20 @@ func TestClient_ContainerGet(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestGetContainerServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
-			_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestGetContainerServerUnsigned, newTestContainerClient, func(ctx context.Context, c *Client) error {
 			_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestGetContainerServer, newTestContainerClient, func(c *Client) error {
+		testTransportFailure(t, newTestGetContainerServerUnsigned, newTestContainerClient, func(c *Client) error {
 			_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestGetContainerServer, newDefaultContainerService, stat.MethodContainerGet,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestGetContainerServerUnsigned, newDefaultContainerService, stat.MethodContainerGet,
+			true, nil, func(c *Client) error {
 				_, err := c.ContainerGet(ctx, anyID, anyValidOpts)
 				return err
 			},
@@ -1242,13 +1273,26 @@ func TestClient_ContainerList(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestListContainersServer()
-				c := newTestContainerClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestListContainersServerUnsigned()
+					c := newTestContainerClient(t, srv)
 
-				srv.checkOwner(anyUser)
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.ContainerList(ctx, anyUser, PrmContainerList{})
-				require.NoError(t, err)
+					srv.checkOwner(anyUser)
+					_, err := c.ContainerList(ctx, anyUser, PrmContainerList{})
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestListContainersServer()
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultContainerService(t, srv))
+					srv.checkRequestAPIVersion(v228)
+
+					srv.checkOwner(anyUser)
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.ContainerList(ctx, anyUser, PrmContainerList{})
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -1263,7 +1307,7 @@ func TestClient_ContainerList(t *testing.T) {
 						{name: "full", body: validFullListContainersResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestListContainersServer()
+							srv := newTestListContainersServerUnsigned()
 							c := newTestContainerClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -1278,7 +1322,7 @@ func TestClient_ContainerList(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestListContainersServer, newTestContainerClient, func(c *Client) error {
+					testStatusResponses(t, newTestListContainersServerUnsigned, newTestContainerClient, func(c *Client) error {
 						_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
 						return err
 					})
@@ -1325,7 +1369,7 @@ func TestClient_ContainerList(t *testing.T) {
 						}})
 					}
 
-					testInvalidResponseBodies(t, newTestListContainersServer, newTestContainerClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestListContainersServerUnsigned, newTestContainerClient, tcs, func(c *Client) error {
 						_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
 						return err
 					})
@@ -1334,26 +1378,20 @@ func TestClient_ContainerList(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestListContainersServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
-			_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestListContainersServerUnsigned, newTestContainerClient, func(ctx context.Context, c *Client) error {
 			_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestListContainersServer, newTestContainerClient, func(c *Client) error {
+		testTransportFailure(t, newTestListContainersServerUnsigned, newTestContainerClient, func(c *Client) error {
 			_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestListContainersServer, newDefaultContainerService, stat.MethodContainerList,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestListContainersServerUnsigned, newDefaultContainerService, stat.MethodContainerList,
+			true, nil, func(c *Client) error {
 				_, err := c.ContainerList(ctx, anyUser, anyValidOpts)
 				return err
 			},
@@ -1553,13 +1591,26 @@ func TestClient_ContainerEACL(t *testing.T) {
 		*/
 		t.Run("requests", func(t *testing.T) {
 			t.Run("required data", func(t *testing.T) {
-				srv := newTestGetEACLServer()
-				c := newTestContainerClient(t, srv)
+				t.Run("2.29+", func(t *testing.T) {
+					srv := newTestGetEACLServerUnsigned()
+					c := newTestContainerClient(t, srv)
 
-				srv.checkRequestContainerID(anyID)
-				srv.authenticateRequest(c.prm.signer)
-				_, err := c.ContainerEACL(ctx, anyID, PrmContainerEACL{})
-				require.NoError(t, err)
+					srv.checkRequestContainerID(anyID)
+					_, err := c.ContainerEACL(ctx, anyID, PrmContainerEACL{})
+					require.NoError(t, err)
+				})
+				t.Run("2.28-", func(t *testing.T) {
+					srv := newTestGetEACLServer()
+					c := newCustomClient(t, nil, func(dial *testGetNodeInfoServer) {
+						dial.respondWithNodeVersion(v228)
+					}, newDefaultContainerService(t, srv))
+					srv.checkRequestAPIVersion(v228)
+
+					srv.checkRequestContainerID(anyID)
+					srv.authenticateRequest(c.prm.signer)
+					_, err := c.ContainerEACL(ctx, anyID, PrmContainerEACL{})
+					require.NoError(t, err)
+				})
 			})
 		})
 		t.Run("responses", func(t *testing.T) {
@@ -1573,7 +1624,7 @@ func TestClient_ContainerEACL(t *testing.T) {
 						{name: "full", body: validFullEACLResponseBody},
 					} {
 						t.Run(tc.name, func(t *testing.T) {
-							srv := newTestGetEACLServer()
+							srv := newTestGetEACLServerUnsigned()
 							c := newTestContainerClient(t, srv)
 
 							srv.respondWithBody(tc.body)
@@ -1584,7 +1635,7 @@ func TestClient_ContainerEACL(t *testing.T) {
 					}
 				})
 				t.Run("statuses", func(t *testing.T) {
-					testStatusResponses(t, newTestGetEACLServer, newTestContainerClient, func(c *Client) error {
+					testStatusResponses(t, newTestGetEACLServerUnsigned, newTestContainerClient, func(c *Client) error {
 						_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
 						return err
 					})
@@ -1657,7 +1708,7 @@ func TestClient_ContainerEACL(t *testing.T) {
 						}})
 					}
 
-					testInvalidResponseBodies(t, newTestGetEACLServer, newTestContainerClient, tcs, func(c *Client) error {
+					testInvalidResponseBodies(t, newTestGetEACLServerUnsigned, newTestContainerClient, tcs, func(c *Client) error {
 						_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
 						return err
 					})
@@ -1666,26 +1717,20 @@ func TestClient_ContainerEACL(t *testing.T) {
 		})
 	})
 	t.Run("context", func(t *testing.T) {
-		testContextErrors(t, newTestGetEACLServer, newTestContainerClient, func(ctx context.Context, c *Client) error {
-			_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
-			return err
-		})
-	})
-	t.Run("sign request failure", func(t *testing.T) {
-		testSignRequestFailure(t, func(c *Client) error {
+		testContextErrors(t, newTestGetEACLServerUnsigned, newTestContainerClient, func(ctx context.Context, c *Client) error {
 			_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("transport failure", func(t *testing.T) {
-		testTransportFailure(t, newTestGetEACLServer, newTestContainerClient, func(c *Client) error {
+		testTransportFailure(t, newTestGetEACLServerUnsigned, newTestContainerClient, func(c *Client) error {
 			_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
 			return err
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
-		testStatistic(t, newTestGetEACLServer, newDefaultContainerService, stat.MethodContainerEACL,
-			false, nil, func(c *Client) error {
+		testStatistic(t, newTestGetEACLServerUnsigned, newDefaultContainerService, stat.MethodContainerEACL,
+			true, nil, func(c *Client) error {
 				_, err := c.ContainerEACL(ctx, anyID, anyValidOpts)
 				return err
 			},

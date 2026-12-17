@@ -76,14 +76,17 @@ func (c *Client) EndpointInfo(ctx context.Context, prm PrmEndpointInfo) (*ResEnd
 		req.MetaHeader.Version = version.New(2, 24).ProtoMessage()
 	}
 
-	reqMemBuf := defaultRequestBufferPool.Get()
-
 	if prm.compatAPI {
+		reqMemBuf := defaultRequestBufferPool.Get()
 		req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer[*protonetmap.LocalNodeInfoRequest_Body](c.prm.signer, req, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
 	} else {
-		req.VerifyHeader, err = neofscrypto.SignRequest[*protonetmap.LocalNodeInfoRequest_Body](c.prm.signer, req, c.netMagic, protonetmap.NetmapService_LocalNodeInfo_FullMethodName, reqMemBuf.SliceBuffer)
+		if !newSignatureScheme(c.apiVersion) {
+			reqMemBuf := defaultRequestBufferPool.Get()
+			req.VerifyHeader, err = neofscrypto.SignRequest[*protonetmap.LocalNodeInfoRequest_Body](c.prm.signer, req, c.netMagic, protonetmap.NetmapService_LocalNodeInfo_FullMethodName, reqMemBuf.SliceBuffer)
+			reqMemBuf.Free()
+		}
 	}
-	reqMemBuf.Free()
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errSignRequest, err)
 		return nil, err
@@ -140,10 +143,7 @@ func (c *Client) EndpointInfo(ctx context.Context, prm PrmEndpointInfo) (*ResEnd
 }
 
 // PrmNetworkInfo groups parameters of NetworkInfo operation.
-type PrmNetworkInfo struct {
-	// Used internally during dial to ensure compatibility.
-	compatAPI bool
-}
+type PrmNetworkInfo struct{}
 
 // NetworkInfo requests information about the NeoFS network of which the remote server is a part.
 //
@@ -162,31 +162,24 @@ func (c *Client) NetworkInfo(ctx context.Context, prm PrmNetworkInfo) (netmap.Ne
 		}()
 	}
 
-	reqVer := c.apiVersion
-	if prm.compatAPI {
-		reqVer = version.New(2, 28).ProtoMessage()
-	}
 	req := &protonetmap.NetworkInfoRequest{
 		MetaHeader: &protosession.RequestMetaHeader{
-			Version:        reqVer,
+			Version:        c.apiVersion,
 			Ttl:            defaultRequestTTL,
-			ValidUntilTime: validUntilTime(ctx, reqVer),
+			ValidUntilTime: validUntilTime(ctx, c.apiVersion),
 		},
 	}
 
 	var res netmap.NetworkInfo
 
-	reqMemBuf := defaultRequestBufferPool.Get()
-
-	if prm.compatAPI {
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
 		req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer[*protonetmap.NetworkInfoRequest_Body](c.prm.signer, req, reqMemBuf.SliceBuffer)
-	} else {
-		req.VerifyHeader, err = neofscrypto.SignRequest[*protonetmap.NetworkInfoRequest_Body](c.prm.signer, req, c.netMagic, protonetmap.NetmapService_NetworkInfo_FullMethodName, reqMemBuf.SliceBuffer)
-	}
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return res, err
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return res, err
+		}
 	}
 
 	resp, err := c.netmap.NetworkInfo(ctx, req)
@@ -252,13 +245,15 @@ func (c *Client) NetMapSnapshot(ctx context.Context, _ PrmNetMapSnapshot) (netma
 
 	var res netmap.NetMap
 
-	reqMemBuf := defaultRequestBufferPool.Get()
+	if !newSignatureScheme(c.apiVersion) {
+		reqMemBuf := defaultRequestBufferPool.Get()
 
-	req.VerifyHeader, err = neofscrypto.SignRequest[*protonetmap.NetmapSnapshotRequest_Body](c.prm.signer, req, c.netMagic, protonetmap.NetmapService_NetmapSnapshot_FullMethodName, reqMemBuf.SliceBuffer)
-	reqMemBuf.Free()
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errSignRequest, err)
-		return res, err
+		req.VerifyHeader, err = neofscrypto.SignRequest[*protonetmap.NetmapSnapshotRequest_Body](c.prm.signer, req, c.netMagic, protonetmap.NetmapService_NetmapSnapshot_FullMethodName, reqMemBuf.SliceBuffer)
+		reqMemBuf.Free()
+		if err != nil {
+			err = fmt.Errorf("%w: %w", errSignRequest, err)
+			return res, err
+		}
 	}
 
 	resp, err := c.netmap.NetmapSnapshot(ctx, req)
