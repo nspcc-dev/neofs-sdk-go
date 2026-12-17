@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"strconv"
 	"time"
 
 	"github.com/nspcc-dev/neofs-sdk-go/bearer"
@@ -1079,18 +1078,7 @@ func (c *Client) ObjectHead(ctx context.Context, containerID cid.ID, objectID oi
 }
 
 func isECPart(hdr *protoobject.Header) bool {
-	var ruleIndFound, partIndFound bool
-	for _, attr := range hdr.Attributes {
-		switch attr.GetKey() {
-		case object.AttributeECRuleIndex:
-			ruleIndFound = true
-		case object.AttributeECPartIndex:
-			partIndFound = true
-		default:
-		}
-	}
-
-	return ruleIndFound && partIndFound
+	return hdr.GetEcPartInfo() != nil
 }
 
 func verifyReceivedECPart(prm ecPartPrm, parentID oid.ID, partObj object.Object, partHdr *protoobject.Header, verifyChecksums bool) error {
@@ -1103,40 +1091,19 @@ func verifyReceivedECPart(prm ecPartPrm, parentID oid.ID, partObj object.Object,
 		return fmt.Errorf("parent ID in EC part mismatch: requested %s, got %s", parentID, got) // defer
 	}
 
-	var ruleIdxAttrWas, partIdxAttrWas bool
+	ecPartInfo, ok := partObj.GetECPartInfo()
+	if !ok {
+		return errors.New("missing EC part info")
+	}
 
-	for _, attr := range partObj.Attributes() {
-		switch key := attr.Key(); key {
-		case object.AttributeECRuleIndex:
-			if ruleIdxAttrWas {
-				return fmt.Errorf("duplicated %s attribute", key)
-			}
-			ruleIdxAttrWas = true
-			if val := attr.Value(); val != strconv.FormatUint(uint64(prm.ecRuleIdx), 10) {
-				return fmt.Errorf("wrong EC rule index: requested %d, got %s", prm.ecRuleIdx, val)
-			}
-		case object.AttributeECPartIndex:
-			if partIdxAttrWas {
-				return fmt.Errorf("duplicated %s attribute", key) // defer
-			}
-			partIdxAttrWas = true
+	if val := ecPartInfo.RuleIndex(); val != prm.ecRuleIdx {
+		return fmt.Errorf("wrong EC rule index: requested %d, got %d", prm.ecRuleIdx, val)
+	}
 
-			if prm.ecPartIdx == nil {
-				continue
-			}
-
-			if val := attr.Value(); val != strconv.FormatUint(uint64(*prm.ecPartIdx), 10) {
-				return fmt.Errorf("wrong EC part index: requested %d, got %s", prm.ecRuleIdx, val) // defer
-			}
+	if prm.ecPartIdx != nil {
+		if val := ecPartInfo.PartIndex(); val != *prm.ecPartIdx {
+			return fmt.Errorf("wrong EC part index: requested %d, got %d", *prm.ecPartIdx, val)
 		}
-	}
-
-	if !ruleIdxAttrWas {
-		return fmt.Errorf("missing %s attribute", object.AttributeECRuleIndex)
-	}
-
-	if !partIdxAttrWas {
-		return fmt.Errorf("missing %s attribute", object.AttributeECPartIndex)
 	}
 
 	if verifyChecksums {

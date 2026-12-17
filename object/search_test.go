@@ -71,6 +71,8 @@ func init() {
 	validSearchFilters.AddParentIDFilter(109, anyValidIDs[1])
 	validSearchFilters.AddSplitIDFilter(110, *anyValidSplitID)
 	validSearchFilters.AddFirstSplitObjectFilter(111, anyValidIDs[2])
+	validSearchFilters.AddFilter(object.FilterECPartRuleIndex, "1", 112)
+	validSearchFilters.AddFilter(object.FilterECPartIndex, "2", 113)
 }
 
 // corresponds to validSearchFilters.
@@ -101,6 +103,8 @@ var validSearchFiltersProto = []struct {
 	{"$Object:split.parent", 109, "GS6gbvdEKHZQf3EZRYd3fSdep3HAqEueJ1jz7iZDuoBG"},
 	{"$Object:split.splitID", 110, "e0840350-202c-45b8-b920-e2c9cec49329"},
 	{"$Object:split.first", 111, "EvdVD3NXuxFK1PWYSsvZwcbeqsv42SQV39TwXgs6jUQH"},
+	{"$Object:ecPartInfo.ruleIndex", 112, "1"},
+	{"$Object:ecPartInfo.partIndex", 113, "2"},
 }
 
 // corresponds to validSearchFilters.
@@ -215,6 +219,16 @@ var validJSONSearchFilters = `
   "matchType": 111,
   "key": "$Object:split.first",
   "value": "EvdVD3NXuxFK1PWYSsvZwcbeqsv42SQV39TwXgs6jUQH"
+ },
+ {
+  "matchType": 112,
+  "key": "$Object:ecPartInfo.ruleIndex",
+  "value": "1"
+ },
+ {
+  "matchType": 113,
+  "key": "$Object:ecPartInfo.partIndex",
+  "value": "2"
  }
 ]
 `
@@ -429,8 +443,21 @@ func TestNewSearchFilters(t *testing.T) {
 	require.Empty(t, object.NewSearchFilters())
 }
 
+func TestFilterECPartConstants(t *testing.T) {
+	require.Equal(t, "$Object:ecPartInfo.", object.FilterECPartPrefix)
+	require.Equal(t, "$Object:ecPartInfo.ruleIndex", object.FilterECPartRuleIndex)
+	require.Equal(t, "$Object:ecPartInfo.partIndex", object.FilterECPartIndex)
+
+	var fs object.SearchFilters
+	fs.AddFilter(object.FilterECPartRuleIndex, "0", anyValidSearchMatcher)
+	fs.AddFilter(object.FilterECPartIndex, "1", anyValidSearchMatcher)
+	require.Len(t, fs, 2)
+	assertSearchFilter(t, fs, 0, object.FilterECPartRuleIndex, anyValidSearchMatcher, "0", true)
+	assertSearchFilter(t, fs, 1, object.FilterECPartIndex, anyValidSearchMatcher, "1", true)
+}
+
 func TestSearchFilters_ProtoMessage(t *testing.T) {
-	const nFilters = 22
+	const nFilters = 24
 	require.Len(t, validSearchFiltersProto, nFilters, "not all applied filters are asserted")
 	var fs object.SearchFilters
 

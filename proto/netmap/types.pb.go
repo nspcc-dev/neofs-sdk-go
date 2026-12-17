@@ -386,7 +386,7 @@ func (x *Selector) GetFilter() string {
 // default.
 type Replica struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// How many object replicas to put. Limited to 8.
+	// How many object replicas to put. Limited to 8. Required, must not be zero.
 	Count uint32 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
 	// Named selector bucket to put replicas
 	Selector      string `protobuf:"bytes,2,opt,name=selector,proto3" json:"selector,omitempty"`
@@ -441,15 +441,24 @@ func (x *Replica) GetSelector() string {
 // Set of rules to select a subset of nodes from `NetworkMap` able to store
 // container's objects. The format is simple enough to transpile from different
 // storage policy definition languages.
+//
+// Zero/omitted `Selector.count` leads to selection of all filtered nodes. It
+// is only allowed with CBF = `4294967295`. In this case, the node limit is not
+// working.
 type PlacementPolicy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Rules to set number of object replicas and place each one into a named
 	// bucket. Limited to 256 items.
 	Replicas []*Replica `protobuf:"bytes,1,rep,name=replicas,proto3" json:"replicas,omitempty"`
 	// Container backup factor (CBF) controls how deep NeoFS will search for
-	// alternative nodes to include into container's nodes subset. In total,
-	// the number of container nodes is Selector (used by Replica) count
-	// times CBF. This number is limited to 64 per-Replica and 512 overall.
+	// alternative nodes to include into container's nodes subset. Value
+	// `4294967295` makes `Selector.count` specify a maximum number of nodes
+	// (recommended setting), with the minimum defined by the corresponding
+	// `Replica.count` or `ECRule` (`data_part_num + parity_part_num`).
+	// Otherwise, the number of container nodes is `Selector.count` times CBF
+	// (zero/omitted CBF defaults to 3). Unless `Selector.count` is zero with
+	// CBF = `4294967295`, the resulting node count is limited to 64 per rule
+	// (Replica/ECRule) and 512 overall.
 	ContainerBackupFactor uint32 `protobuf:"varint,2,opt,name=container_backup_factor,json=containerBackupFactor,proto3" json:"container_backup_factor,omitempty"`
 	// Set of Selectors to form the container's nodes subset
 	Selectors []*Selector `protobuf:"bytes,3,rep,name=selectors,proto3" json:"selectors,omitempty"`
@@ -825,23 +834,22 @@ func (x *NetworkInfo) GetNetmapVersion() uint64 {
 // contain the original payload. If its length is not divisible by
 // `data_part_num`, the last part is aligned with zero bytes. Both
 // `data_part_num` and `parity_part_num` MUST NOT be zero or exceed 64,
-// including in total. Hashes from all parts are written in the
-// `__NEOFS__EC_PART_HASHES` attribute of the original object's header.
+// including in total. Hashes from all parts are set in the `ec_part_hashes`
+// field of the original object's header.
 //
 // For each payload part, a part object is created. Original object's ID,
 // signature and header is written in `header.split.parent`,
 // `header.split.parent_signature` and `header.split.parent_header` fields
-// correspondingly. Part index is written in the `__NEOFS__EC_PART_IDX`
-// attribute as base-10 integer. Rule index in `PlacementPolicy.ec_rules`
-// list is written in the `__NEOFS__EC_RULE_IDX` attribute as base-10
-// integer.
+// correspondingly. Part index is set in the `header.ec_part_info.part_index`
+// field. Rule index in `PlacementPolicy.ec_rules` list is set in the
+// `header.ec_part_info.rule_index` field.
 //
 // Each part object is stored in the container in one copy. Storage nodes are
 // selected from the network map similar to `PlacementPolicy.replicas` rules.
 // Optional `selector` acts the same way. The object for the `i`-th part is
 // placed in the `i`-th node. If it is unavailable, the backup nodes with
 // indexes `m * n + i` (`n = data_part_num + parity_part_num`,
-// `m = 1, ..., CBF-1`). If all nodes for the `i`-th part
+// `m = 1, 2, ...`). If all nodes for the `i`-th part
 // are unavailable, nodes for the `i+1`-th (0 for the last) part are tried,
 // and so on. An applied EC rule attempts to store all part objects. For PUT
 // to succeed, at least `min_part_num` distinct part objects must be stored
@@ -1194,6 +1202,9 @@ func (x *NodeInfo_Attribute) GetParents() []string {
 //   - **WithdrawFee** \
 //     Fee paid for withdrawal of funds paid by the account owner.
 //     Value: little-endian integer. Default: 0.
+//   - **TombstoneLifetime** \
+//     Default tombstone lifetime in the network, seconds.
+//     Value: non-negative little-endian integer. Default: 0.
 type NetworkConfig_Parameter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Parameter key. UTF-8 encoded string (with no zero bytes).

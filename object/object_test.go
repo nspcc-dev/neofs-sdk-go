@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"testing"
 	"time"
@@ -93,6 +94,7 @@ func init() {
 		object.NewAttribute("par_attr_key3", "par_attr_val3"),
 		object.NewAttribute("par_attr_key2", "par_attr_val2"),
 	)
+	par.SetECPartHashes(anyValidECPartHashes)
 
 	validObject.SetID(anyValidIDs[0])
 	validObject.SetSignature(&anyValidSignatures[1])
@@ -118,55 +120,70 @@ func init() {
 	validObject.SetChildren(anyValidIDs[3], anyValidIDs[4], anyValidIDs[5])
 	validObject.SetSplitID(anyValidSplitID)
 	validObject.SetFirstID(anyValidIDs[6])
+	validObject.SetECPartInfo(object.NewECPartInfo(anyValidECRuleIndex, anyValidECPartIndex))
 }
 
 // corresponds to validObject.
-var validObjectID = oid.ID{192, 0, 154, 171, 201, 195, 160, 117, 246, 24, 198, 165, 171, 112, 121, 35, 162, 200, 195, 120, 185, 70,
-	113, 163, 83, 179, 102, 14, 122, 49, 141, 46}
+var validObjectID = oid.ID{200, 64, 77, 126, 231, 163, 60, 105, 131, 73, 209, 66, 26, 106, 68, 243, 158, 93, 68, 22, 66, 12,
+	144, 166, 177, 229, 29, 47, 165, 7, 116, 42}
 
 // corresponds to validObject.
 var validBinObject = []byte{
-	10, 34, 10, 32, 178, 74, 58, 219, 46, 3, 110, 125, 220, 81, 238, 35, 27, 6, 228, 193, 190, 224, 77, 44, 18, 56, 117, 173, 70, 246, 8, 139,
-	247, 174, 53, 60, 18, 20, 10, 5, 112, 117, 98, 95, 50, 18, 5, 115, 105, 103, 95, 50, 24, 171, 178, 212, 208, 4, 26, 169, 9, 10, 11, 8,
-	209, 134, 217, 250, 1, 16, 202, 208, 129, 82, 18, 34, 10, 32, 217, 213, 19, 152, 91, 248, 2, 180, 17, 177, 248, 226, 163, 200, 56, 31, 123, 24,
-	182, 144, 148, 180, 248, 192, 155, 253, 104, 220, 69, 102, 174, 5, 26, 27, 10, 25, 53, 214, 113, 220, 69, 70, 98, 242, 115, 99, 188, 86, 53, 223,
-	243, 238, 11, 245, 251, 169, 115, 202, 247, 184, 221, 32, 158, 188, 250, 184, 255, 160, 255, 210, 183, 1, 40, 189, 238, 172, 200, 143, 221, 203, 248, 76,
-	50, 17, 8, 193, 243, 161, 60, 18, 10, 99, 104, 101, 99, 107, 115, 117, 109, 95, 51, 56, 224, 137, 251, 224, 7, 66, 18, 8, 229, 198, 224, 221,
-	3, 18, 10, 99, 104, 101, 99, 107, 115, 117, 109, 95, 52, 74, 152, 2, 10, 234, 1, 10, 16, 118, 23, 219, 249, 117, 70, 64, 33, 157, 229, 102,
-	253, 142, 52, 17, 144, 18, 27, 10, 25, 53, 248, 195, 15, 196, 254, 124, 23, 169, 198, 208, 15, 219, 229, 62, 150, 151, 159, 221, 73, 224, 229, 106,
-	42, 222, 26, 32, 8, 210, 204, 150, 183, 128, 222, 183, 128, 228, 1, 16, 154, 222, 137, 183, 154, 198, 183, 155, 239, 1, 24, 186, 149, 174, 136, 210,
-	128, 205, 181, 110, 34, 33, 2, 154, 144, 131, 197, 214, 154, 163, 35, 93, 133, 107, 35, 109, 3, 218, 20, 0, 255, 26, 192, 33, 236, 0, 240, 183,
-	253, 76, 187, 136, 215, 164, 217, 42, 116, 8, 199, 202, 174, 243, 3, 18, 108, 10, 34, 10, 32, 135, 89, 149, 219, 185, 209, 233, 137, 224, 211, 141,
-	70, 193, 205, 248, 254, 226, 30, 114, 177, 245, 171, 29, 90, 212, 15, 51, 86, 142, 101, 155, 141, 18, 34, 10, 32, 57, 171, 109, 41, 105, 25, 146,
-	224, 164, 89, 61, 178, 179, 158, 67, 40, 32, 154, 122, 174, 117, 221, 138, 168, 135, 149, 238, 61, 68, 58, 34, 189, 18, 34, 10, 32, 110, 233, 102,
-	232, 136, 68, 233, 22, 158, 100, 49, 20, 181, 95, 219, 143, 53, 250, 237, 113, 64, 25, 48, 11, 54, 207, 56, 98, 99, 136, 207, 21, 18, 41, 10,
-	14, 115, 101, 115, 115, 105, 111, 110, 95, 115, 105, 103, 110, 101, 114, 18, 17, 115, 101, 115, 115, 105, 111, 110, 95, 115, 105, 103, 110, 97, 116, 117,
-	114, 101, 24, 170, 137, 252, 156, 4, 82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121, 49, 18, 9, 97, 116, 116, 114, 95, 118, 97, 108, 49,
-	82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121, 51, 18, 9, 97, 116, 116, 114, 95, 118, 97, 108, 51,
-	82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121, 50, 18,
-	9, 97, 116, 116, 114, 95, 118, 97, 108, 50, 90, 250, 3, 10, 34, 10, 32, 229, 77, 63, 235, 2, 9, 165, 123, 116, 123, 47, 65, 22, 34, 214,
-	76, 45, 225, 21, 46, 135, 32, 116, 172, 67, 213, 243, 57, 253, 127, 179, 235, 18, 34, 10, 32, 206, 228, 247, 217, 41, 247, 159, 215, 79, 226, 53,
-	153, 133, 16, 102, 104, 2, 234, 35, 220, 236, 112, 101, 24, 235, 126, 173, 229, 161, 202, 197, 242, 26, 20, 10, 5, 112, 117, 98, 95, 49, 18, 5,
-	115, 105, 103, 95, 49, 24, 184, 132, 246, 224, 4, 34, 247, 1, 10, 11, 8, 167, 167, 171, 42, 16, 221, 138, 221, 194, 7, 18, 34, 10, 32, 245,
-	94, 164, 207, 217, 233, 175, 75, 123, 153, 174, 8, 20, 135, 96, 204, 179, 93, 183, 250, 180, 255, 162, 182, 222, 220, 99, 125, 136, 117, 206, 34, 26,
-	27, 10, 25, 53, 59, 15, 5, 52, 131, 255, 198, 8, 98, 41, 184, 229, 237, 140, 215, 52, 129, 211, 214, 90, 145, 237, 137, 153, 32, 157, 188, 250,
-	184, 255, 160, 255, 210, 183, 1, 40, 188, 238, 172, 200, 143, 221, 203, 248, 76, 50, 18, 8, 222, 213, 182, 173, 7, 18, 10, 99, 104, 101, 99, 107,
-	115, 117, 109, 95, 49, 56, 223, 137, 251, 224, 7, 66, 18, 8, 240, 184, 222, 148, 7, 18, 10, 99, 104, 101, 99, 107, 115, 117, 109, 95, 50, 82,
-	30, 10, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 107, 101, 121, 49, 18, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108, 49, 82,
-	30, 10, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 107, 101, 121, 51, 18, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108, 51,
-	82, 30, 10, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 107,
-	101, 121, 50, 18, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108, 50, 104, 128, 226, 207, 170, 6, 42, 34, 10, 32, 173, 160, 45, 58, 200, 168, 116, 142, 235, 209,
-	231, 80, 235, 186, 6, 132, 99, 95, 14, 39, 237, 139, 87, 66, 244, 72, 96, 69, 13, 83, 81, 172, 42, 34, 10, 32, 238, 167, 85, 68, 91, 254,
-	165, 81, 182, 145, 16, 91, 35, 224, 17, 46, 164, 138, 86, 50, 196, 148, 215, 210, 247, 29, 44, 153, 203, 20, 137, 169, 42, 34, 10, 32, 226, 165,
-	123, 249, 146, 166, 187, 202, 244, 12, 156, 43, 207, 204, 40, 230, 145, 34, 212, 152, 148, 112, 44, 21, 195, 207, 249, 112, 34, 81, 145, 194, 50, 16,
-	224, 132, 3, 80, 32, 44, 69, 184, 185, 32, 226, 201, 206, 196, 147, 41, 58, 34, 10, 32, 119, 231, 221, 167, 7, 141, 50, 77, 49, 23, 194, 169,
-	82, 56, 150, 162, 103, 20, 124, 174, 16, 64, 169, 172, 79, 238, 242, 146, 87, 88, 5, 147, 98, 176, 1, 10, 125, 18, 12, 97, 110, 121, 95, 97,
-	112, 112, 95, 100, 97, 116, 97, 26, 27, 10, 25, 53, 214, 113, 220, 69, 70, 98, 242, 115, 99, 188, 86, 53, 223, 243, 238, 11, 245, 251, 169, 115,
-	202, 247, 184, 221, 34, 29, 10, 27, 10, 25, 53, 248, 195, 15, 196, 254, 124, 23, 169, 198, 208, 15, 219, 229, 62, 150, 151, 159, 221, 73, 224, 229,
-	106, 42, 222, 42, 7, 8, 200, 3, 16, 123, 24, 123, 50, 40, 10, 34, 10, 32, 135, 89, 149, 219, 185, 209, 233, 137, 224, 211, 141, 70, 193, 205,
-	248, 254, 226, 30, 114, 177, 245, 171, 29, 90, 212, 15, 51, 86, 142, 101, 155, 141, 18, 2, 1, 2, 18, 47, 10, 17, 115, 101, 115, 115, 105, 111,
-	110, 95, 118, 50, 95, 115, 105, 103, 110, 101, 114, 18, 20, 115, 101, 115, 115, 105, 111, 110, 95, 118, 50, 95, 115, 105, 103, 110, 97, 116, 117, 114,
-	101, 24, 171, 137, 252, 156, 4, 104, 129, 226, 207, 170, 6, 34, 13, 72, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100, 33,
+	10, 34, 10, 32, 178, 74, 58, 219, 46, 3, 110, 125, 220, 81, 238, 35, 27, 6, 228, 193, 190, 224, 77, 44, 18,
+	56, 117, 173, 70, 246, 8, 139, 247, 174, 53, 60, 18, 20, 10, 5, 112, 117, 98, 95, 50, 18, 5, 115, 105, 103,
+	95, 50, 24, 171, 178, 212, 208, 4, 26, 251, 9, 10, 11, 8, 209, 134, 217, 250, 1, 16, 202, 208, 129, 82, 18,
+	34, 10, 32, 217, 213, 19, 152, 91, 248, 2, 180, 17, 177, 248, 226, 163, 200, 56, 31, 123, 24, 182, 144, 148, 180,
+	248, 192, 155, 253, 104, 220, 69, 102, 174, 5, 26, 27, 10, 25, 53, 214, 113, 220, 69, 70, 98, 242, 115, 99, 188,
+	86, 53, 223, 243, 238, 11, 245, 251, 169, 115, 202, 247, 184, 221, 32, 158, 188, 250, 184, 255, 160, 255, 210, 183, 1,
+	40, 189, 238, 172, 200, 143, 221, 203, 248, 76, 50, 17, 8, 193, 243, 161, 60, 18, 10, 99, 104, 101, 99, 107, 115,
+	117, 109, 95, 51, 56, 224, 137, 251, 224, 7, 66, 18, 8, 229, 198, 224, 221, 3, 18, 10, 99, 104, 101, 99, 107,
+	115, 117, 109, 95, 52, 74, 152, 2, 10, 234, 1, 10, 16, 118, 23, 219, 249, 117, 70, 64, 33, 157, 229, 102, 253,
+	142, 52, 17, 144, 18, 27, 10, 25, 53, 248, 195, 15, 196, 254, 124, 23, 169, 198, 208, 15, 219, 229, 62, 150, 151,
+	159, 221, 73, 224, 229, 106, 42, 222, 26, 32, 8, 210, 204, 150, 183, 128, 222, 183, 128, 228, 1, 16, 154, 222, 137,
+	183, 154, 198, 183, 155, 239, 1, 24, 186, 149, 174, 136, 210, 128, 205, 181, 110, 34, 33, 2, 154, 144, 131, 197, 214,
+	154, 163, 35, 93, 133, 107, 35, 109, 3, 218, 20, 0, 255, 26, 192, 33, 236, 0, 240, 183, 253, 76, 187, 136, 215,
+	164, 217, 42, 116, 8, 199, 202, 174, 243, 3, 18, 108, 10, 34, 10, 32, 135, 89, 149, 219, 185, 209, 233, 137, 224,
+	211, 141, 70, 193, 205, 248, 254, 226, 30, 114, 177, 245, 171, 29, 90, 212, 15, 51, 86, 142, 101, 155, 141, 18, 34,
+	10, 32, 57, 171, 109, 41, 105, 25, 146, 224, 164, 89, 61, 178, 179, 158, 67, 40, 32, 154, 122, 174, 117, 221, 138,
+	168, 135, 149, 238, 61, 68, 58, 34, 189, 18, 34, 10, 32, 110, 233, 102, 232, 136, 68, 233, 22, 158, 100, 49, 20,
+	181, 95, 219, 143, 53, 250, 237, 113, 64, 25, 48, 11, 54, 207, 56, 98, 99, 136, 207, 21, 18, 41, 10, 14, 115,
+	101, 115, 115, 105, 111, 110, 95, 115, 105, 103, 110, 101, 114, 18, 17, 115, 101, 115, 115, 105, 111, 110, 95, 115, 105,
+	103, 110, 97, 116, 117, 114, 101, 24, 170, 137, 252, 156, 4, 82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121,
+	49, 18, 9, 97, 116, 116, 114, 95, 118, 97, 108, 49, 82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121, 51,
+	18, 9, 97, 116, 116, 114, 95, 118, 97, 108, 51, 82, 22, 10, 9, 97, 116, 116, 114, 95, 107, 101, 121, 50, 18,
+	9, 97, 116, 116, 114, 95, 118, 97, 108, 50, 90, 190, 4, 10, 34, 10, 32, 229, 77, 63, 235, 2, 9, 165, 123,
+	116, 123, 47, 65, 22, 34, 214, 76, 45, 225, 21, 46, 135, 32, 116, 172, 67, 213, 243, 57, 253, 127, 179, 235, 18,
+	34, 10, 32, 206, 228, 247, 217, 41, 247, 159, 215, 79, 226, 53, 153, 133, 16, 102, 104, 2, 234, 35, 220, 236, 112,
+	101, 24, 235, 126, 173, 229, 161, 202, 197, 242, 26, 20, 10, 5, 112, 117, 98, 95, 49, 18, 5, 115, 105, 103, 95,
+	49, 24, 184, 132, 246, 224, 4, 34, 187, 2, 10, 11, 8, 167, 167, 171, 42, 16, 221, 138, 221, 194, 7, 18, 34,
+	10, 32, 245, 94, 164, 207, 217, 233, 175, 75, 123, 153, 174, 8, 20, 135, 96, 204, 179, 93, 183, 250, 180, 255, 162,
+	182, 222, 220, 99, 125, 136, 117, 206, 34, 26, 27, 10, 25, 53, 59, 15, 5, 52, 131, 255, 198, 8, 98, 41, 184,
+	229, 237, 140, 215, 52, 129, 211, 214, 90, 145, 237, 137, 153, 32, 157, 188, 250, 184, 255, 160, 255, 210, 183, 1, 40,
+	188, 238, 172, 200, 143, 221, 203, 248, 76, 50, 18, 8, 222, 213, 182, 173, 7, 18, 10, 99, 104, 101, 99, 107, 115,
+	117, 109, 95, 49, 56, 223, 137, 251, 224, 7, 66, 18, 8, 240, 184, 222, 148, 7, 18, 10, 99, 104, 101, 99, 107,
+	115, 117, 109, 95, 50, 82, 30, 10, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 107, 101, 121, 49, 18, 13, 112,
+	97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108, 49, 82, 30, 10, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95,
+	107, 101, 121, 51, 18, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108, 51, 82, 30, 10, 13, 112, 97,
+	114, 95, 97, 116, 116, 114, 95, 107, 101, 121, 50, 18, 13, 112, 97, 114, 95, 97, 116, 116, 114, 95, 118, 97, 108,
+	50, 104, 128, 226, 207, 170, 6, 122, 32, 233, 204, 37, 189, 15, 146, 210, 138, 178, 74, 213, 141, 199, 249, 94, 20,
+	73, 133, 16, 154, 241, 152, 3, 205, 101, 210, 153, 141, 139, 30, 216, 125, 122, 32, 49, 95, 91, 219, 118, 208, 120,
+	196, 59, 138, 192, 6, 78, 74, 1, 100, 97, 43, 31, 206, 119, 200, 105, 52, 91, 252, 148, 199, 88, 148, 237, 211,
+	42, 34, 10, 32, 173, 160, 45, 58, 200, 168, 116, 142, 235, 209, 231, 80, 235, 186, 6, 132, 99, 95, 14, 39, 237,
+	139, 87, 66, 244, 72, 96, 69, 13, 83, 81, 172, 42, 34, 10, 32, 238, 167, 85, 68, 91, 254, 165, 81, 182, 145,
+	16, 91, 35, 224, 17, 46, 164, 138, 86, 50, 196, 148, 215, 210, 247, 29, 44, 153, 203, 20, 137, 169, 42, 34, 10,
+	32, 226, 165, 123, 249, 146, 166, 187, 202, 244, 12, 156, 43, 207, 204, 40, 230, 145, 34, 212, 152, 148, 112, 44, 21,
+	195, 207, 249, 112, 34, 81, 145, 194, 50, 16, 224, 132, 3, 80, 32, 44, 69, 184, 185, 32, 226, 201, 206, 196, 147,
+	41, 58, 34, 10, 32, 119, 231, 221, 167, 7, 141, 50, 77, 49, 23, 194, 169, 82, 56, 150, 162, 103, 20, 124, 174,
+	16, 64, 169, 172, 79, 238, 242, 146, 87, 88, 5, 147, 98, 176, 1, 10, 125, 18, 12, 97, 110, 121, 95, 97, 112,
+	112, 95, 100, 97, 116, 97, 26, 27, 10, 25, 53, 214, 113, 220, 69, 70, 98, 242, 115, 99, 188, 86, 53, 223, 243,
+	238, 11, 245, 251, 169, 115, 202, 247, 184, 221, 34, 29, 10, 27, 10, 25, 53, 248, 195, 15, 196, 254, 124, 23, 169,
+	198, 208, 15, 219, 229, 62, 150, 151, 159, 221, 73, 224, 229, 106, 42, 222, 42, 7, 8, 200, 3, 16, 123, 24, 123,
+	50, 40, 10, 34, 10, 32, 135, 89, 149, 219, 185, 209, 233, 137, 224, 211, 141, 70, 193, 205, 248, 254, 226, 30, 114,
+	177, 245, 171, 29, 90, 212, 15, 51, 86, 142, 101, 155, 141, 18, 2, 1, 2, 18, 47, 10, 17, 115, 101, 115, 115,
+	105, 111, 110, 95, 118, 50, 95, 115, 105, 103, 110, 101, 114, 18, 20, 115, 101, 115, 115, 105, 111, 110, 95, 118, 50,
+	95, 115, 105, 103, 110, 97, 116, 117, 114, 101, 24, 171, 137, 252, 156, 4, 104, 129, 226, 207, 170, 6, 114, 12, 8,
+	217, 138, 195, 247, 5, 16, 195, 177, 233, 205, 10, 34, 13, 72, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100,
+	33,
 }
 
 // corresponds to validObject.
@@ -302,7 +319,12 @@ var validJSONObject = `
     ],
     "split": null,
     "sessionTokenV2": null,
-    "expirationTime": "1700000000"
+    "expirationTime": "1700000000",
+    "ecPartInfo": null,
+    "ecPartHashes": [
+     "6cwlvQ+S0oqyStWNx/leFEmFEJrxmAPNZdKZjYse2H0=",
+     "MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM="
+    ]
    },
    "children": [
     {
@@ -360,7 +382,12 @@ var validJSONObject = `
    },
    "origin": null
   },
-  "expirationTime": "1700000001"
+  "expirationTime": "1700000001",
+  "ecPartInfo": {
+   "ruleIndex": 1592837465,
+   "partIndex": 2847561923
+  },
+  "ecPartHashes": []
  },
  "payload": "SGVsbG8sIHdvcmxkIQ=="
 }
@@ -975,6 +1002,384 @@ func TestObject_SetSessionTokenV2(t *testing.T) {
 	require.Equal(t, sOther, *obj.SessionTokenV2())
 }
 
+func TestObject_ECPartInfo(t *testing.T) {
+	t.Run("get and set", func(t *testing.T) {
+		var obj object.Object
+
+		pi, ok := obj.GetECPartInfo()
+		require.False(t, ok)
+		require.Zero(t, pi)
+		require.Nil(t, obj.ProtoMessage().GetHeader())
+
+		pi1 := object.NewECPartInfo(0, 0)
+		require.Zero(t, pi1.RuleIndex())
+		require.Zero(t, pi1.PartIndex())
+
+		obj.SetECPartInfo(pi1)
+		pi, ok = obj.GetECPartInfo()
+		require.True(t, ok)
+		require.Equal(t, pi1, pi)
+		require.Zero(t, pi.RuleIndex())
+		require.Zero(t, pi.PartIndex())
+
+		pi2 := object.NewECPartInfo(anyValidECRuleIndex, anyValidECPartIndex)
+		obj.SetECPartInfo(pi2)
+		pi, ok = obj.GetECPartInfo()
+		require.True(t, ok)
+		require.Equal(t, pi2, pi)
+		require.Equal(t, anyValidECRuleIndex, pi.RuleIndex())
+		require.Equal(t, anyValidECPartIndex, pi.PartIndex())
+
+		pi3 := object.NewECPartInfo(math.MaxUint32, math.MaxUint32)
+		obj.SetECPartInfo(pi3)
+		pi, ok = obj.GetECPartInfo()
+		require.True(t, ok)
+		require.Equal(t, pi3, pi)
+		require.Equal(t, uint32(math.MaxUint32), pi.RuleIndex())
+		require.Equal(t, uint32(math.MaxUint32), pi.PartIndex())
+	})
+
+	t.Run("zero indices", func(t *testing.T) {
+		// (0, 0) is a valid EC part and must remain present even when no other header field is set.
+		msg := &protoobject.Object{Header: &protoobject.Header{EcPartInfo: new(protoobject.Header_ECPartInfo)}}
+		b := []byte{26, 2, 114, 0}
+		j := []byte(`{"header":{"ecPartInfo":{}}}`)
+
+		var src object.Object
+		src.SetECPartInfo(object.NewECPartInfo(0, 0))
+		require.Equal(t, 2, src.HeaderLen())
+		require.NotNil(t, src.ProtoMessage().Header)
+		require.NotNil(t, src.ProtoMessage().Header.EcPartInfo)
+		require.Zero(t, src.ProtoMessage().Header.EcPartInfo.RuleIndex)
+		require.Zero(t, src.ProtoMessage().Header.EcPartInfo.PartIndex)
+		require.Equal(t, b, src.Marshal())
+
+		var obj object.Object
+		for _, decode := range []func() error{
+			func() error { return obj.FromProtoMessage(msg) },
+			func() error { return obj.Unmarshal(b) },
+			func() error { return obj.UnmarshalJSON(j) },
+		} {
+			obj.SetECPartInfo(object.NewECPartInfo(1, 2))
+			require.NoError(t, decode())
+
+			pi, ok := obj.GetECPartInfo()
+			require.True(t, ok)
+			require.Zero(t, pi.RuleIndex())
+			require.Zero(t, pi.PartIndex())
+			require.Equal(t, 2, obj.HeaderLen())
+			require.Equal(t, b, obj.Marshal())
+
+			encodedJSON, err := obj.MarshalJSON()
+			require.NoError(t, err)
+			var encoded protoobject.Object
+			require.NoError(t, protojson.Unmarshal(encodedJSON, &encoded))
+			require.NotNil(t, encoded.Header.EcPartInfo)
+			require.Zero(t, encoded.Header.EcPartInfo.RuleIndex)
+			require.Zero(t, encoded.Header.EcPartInfo.PartIndex)
+
+			var copied, child, decoded object.Object
+			obj.CopyTo(&copied)
+			require.Equal(t, b, copied.Marshal())
+			child.SetParent(&copied)
+			require.NoError(t, decoded.Unmarshal(child.Marshal()))
+			parPI, ok := decoded.Parent().GetECPartInfo()
+			require.True(t, ok)
+			require.Zero(t, parPI.RuleIndex())
+			require.Zero(t, parPI.PartIndex())
+
+			require.NoError(t, copied.FromProtoMessage(new(protoobject.Object)))
+			_, ok = copied.GetECPartInfo()
+			require.False(t, ok)
+			require.Nil(t, copied.ProtoMessage().Header)
+		}
+	})
+
+	t.Run("round trip", func(t *testing.T) {
+		for _, pi := range []object.ECPartInfo{
+			object.NewECPartInfo(0, 0),
+			object.NewECPartInfo(0, 1),
+			object.NewECPartInfo(1, 0),
+			object.NewECPartInfo(anyValidECRuleIndex, anyValidECPartIndex),
+			object.NewECPartInfo(math.MaxUint32, math.MaxUint32),
+		} {
+			var src object.Object
+			src.SetECPartInfo(pi)
+
+			msg := src.ProtoMessage()
+			require.NotNil(t, msg.Header)
+			require.NotNil(t, msg.Header.EcPartInfo)
+			require.Equal(t, pi.RuleIndex(), msg.Header.EcPartInfo.RuleIndex)
+			require.Equal(t, pi.PartIndex(), msg.Header.EcPartInfo.PartIndex)
+
+			check := func(dst object.Object) {
+				got, ok := dst.GetECPartInfo()
+				require.True(t, ok)
+				require.Equal(t, pi, got)
+				require.NotNil(t, dst.ProtoMessage().Header.EcPartInfo)
+			}
+
+			var dst object.Object
+			require.NoError(t, dst.FromProtoMessage(msg))
+			check(dst)
+			require.NoError(t, dst.Unmarshal(src.Marshal()))
+			check(dst)
+			j, err := src.MarshalJSON()
+			require.NoError(t, err)
+			require.NoError(t, dst.UnmarshalJSON(j))
+			check(dst)
+
+			// Neither conversion direction may share mutable protobuf pointers.
+			msg.Header.EcPartInfo.RuleIndex ^= 1
+			msg.Header.EcPartInfo.PartIndex ^= 1
+			check(src)
+			check(dst)
+
+			src.CopyTo(&dst)
+			check(dst)
+			src.SetECPartInfo(object.NewECPartInfo(pi.RuleIndex()+1, pi.PartIndex()+1))
+			check(dst)
+
+			// Decoding a header with only EC part hashes must clear stale EC part info.
+			var hashesObj object.Object
+			hashesObj.SetECPartHashes(anyValidECPartHashes)
+			require.NoError(t, dst.FromProtoMessage(hashesObj.ProtoMessage()))
+			_, ok := dst.GetECPartInfo()
+			require.False(t, ok)
+			require.Equal(t, anyValidECPartHashes, dst.ECPartHashes())
+
+			// Absent header must clear existing value on decode and copy.
+			var empty object.Object
+			require.NoError(t, src.FromProtoMessage(empty.ProtoMessage()))
+			_, ok = src.GetECPartInfo()
+			require.False(t, ok)
+			empty.CopyTo(&dst)
+			_, ok = dst.GetECPartInfo()
+			require.False(t, ok)
+		}
+	})
+
+	t.Run("object ID", func(t *testing.T) {
+		obj := objecttest.Object()
+		original, err := obj.CalculateID()
+		require.NoError(t, err)
+
+		for _, pi := range []object.ECPartInfo{
+			object.NewECPartInfo(0, 0),
+			object.NewECPartInfo(anyValidECRuleIndex, anyValidECPartIndex),
+		} {
+			obj.SetECPartInfo(pi)
+			id, err := obj.CalculateID()
+			require.NoError(t, err)
+			require.NotEqual(t, original, id)
+
+			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(obj.ProtoMessage().Header)
+			require.NoError(t, err)
+			require.Equal(t, oid.ID(sha256.Sum256(b)), id)
+		}
+	})
+}
+
+func TestObject_ECPartHashes(t *testing.T) {
+	t.Run("get and set", func(t *testing.T) {
+		var obj object.Object
+
+		require.Empty(t, obj.ECPartHashes())
+		require.Nil(t, obj.ProtoMessage().GetHeader())
+
+		h1 := [][sha256.Size]byte{anySHA256Hash}
+		obj.SetECPartHashes(h1)
+		require.Equal(t, h1, obj.ECPartHashes())
+		require.Equal(t, [][]byte{anySHA256Hash[:]}, obj.ProtoMessage().GetHeader().GetEcPartHashes())
+
+		obj.SetECPartHashes(anyValidECPartHashes)
+		require.Equal(t, anyValidECPartHashes, obj.ECPartHashes())
+		require.Equal(t, [][]byte{anyValidECPartHashes[0][:], anyValidECPartHashes[1][:]}, obj.ProtoMessage().GetHeader().GetEcPartHashes())
+
+		// empty slice and nil both clear the field
+		obj.SetECPartHashes([][sha256.Size]byte{})
+		require.Empty(t, obj.ECPartHashes())
+		require.Nil(t, obj.ProtoMessage().GetHeader())
+		require.Zero(t, obj.HeaderLen())
+
+		obj.SetECPartHashes(anyValidECPartHashes)
+		obj.SetECPartHashes(nil)
+		require.Empty(t, obj.ECPartHashes())
+		require.Nil(t, obj.ProtoMessage().GetHeader())
+		require.Zero(t, obj.HeaderLen())
+	})
+
+	t.Run("round trip", func(t *testing.T) {
+		for _, hs := range [][][sha256.Size]byte{
+			{anySHA256Hash},
+			anyValidECPartHashes,
+		} {
+			var src object.Object
+			src.SetECPartHashes(hs)
+
+			msg := src.ProtoMessage()
+			require.NotNil(t, msg.Header)
+			require.Len(t, msg.Header.EcPartHashes, len(hs))
+
+			var dst object.Object
+			require.NoError(t, dst.FromProtoMessage(msg))
+			require.Equal(t, hs, dst.ECPartHashes())
+			require.NoError(t, dst.Unmarshal(src.Marshal()))
+			require.Equal(t, hs, dst.ECPartHashes())
+			j, err := src.MarshalJSON()
+			require.NoError(t, err)
+			require.NoError(t, dst.UnmarshalJSON(j))
+			require.Equal(t, hs, dst.ECPartHashes())
+
+			// parent header round-trip and deep copy
+			var child, copied, decoded object.Object
+			child.SetParent(&src)
+			child.CopyTo(&copied)
+			src.SetECPartHashes([][sha256.Size]byte{emptySHA256Hash})
+			require.Equal(t, hs, copied.Parent().ECPartHashes())
+			require.NoError(t, decoded.Unmarshal(copied.Marshal()))
+			require.NotNil(t, decoded.Parent())
+			require.Equal(t, hs, decoded.Parent().ECPartHashes())
+			require.Empty(t, decoded.ECPartHashes())
+
+			// Decoding a header with only EC part info must clear stale EC part hashes.
+			var infoObj object.Object
+			infoObj.SetECPartInfo(object.NewECPartInfo(1, 2))
+			require.NoError(t, dst.FromProtoMessage(infoObj.ProtoMessage()))
+			require.Empty(t, dst.ECPartHashes())
+			pi, ok := dst.GetECPartInfo()
+			require.True(t, ok)
+			require.Equal(t, object.NewECPartInfo(1, 2), pi)
+
+			// Absent header must clear existing value on decode and copy.
+			var empty object.Object
+			require.NoError(t, src.FromProtoMessage(empty.ProtoMessage()))
+			require.Empty(t, src.ECPartHashes())
+			empty.CopyTo(&dst)
+			require.Empty(t, dst.ECPartHashes())
+		}
+	})
+
+	t.Run("invalid header", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			hdr  *protoobject.Header
+			err  string
+		}{
+			{
+				name: "mutually exclusive zero part info",
+				hdr: &protoobject.Header{
+					EcPartInfo:   new(protoobject.Header_ECPartInfo),
+					EcPartHashes: [][]byte{anySHA256Hash[:]},
+				},
+				err: "both EC part info and hashes are set",
+			},
+			{
+				name: "mutually exclusive nonzero part info",
+				hdr: &protoobject.Header{
+					EcPartInfo:   &protoobject.Header_ECPartInfo{RuleIndex: 1, PartIndex: 2},
+					EcPartHashes: [][]byte{anySHA256Hash[:]},
+				},
+				err: "both EC part info and hashes are set",
+			},
+			{
+				name: "empty hash at index 0",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{{}},
+				},
+				err: "invalid EC part hash #0: expected length 32, got 0",
+			},
+			{
+				name: "empty hash at index 1",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{anySHA256Hash[:], {}},
+				},
+				err: "invalid EC part hash #1: expected length 32, got 0",
+			},
+			{
+				name: "undersize hash",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{anySHA256Hash[:31]},
+				},
+				err: "invalid EC part hash #0: expected length 32, got 31",
+			},
+			{
+				name: "oversize hash",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{append(bytes.Clone(anySHA256Hash[:]), 1)},
+				},
+				err: "invalid EC part hash #0: expected length 32, got 33",
+			},
+			{
+				name: "zero hash at index 0",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{make([]byte, sha256.Size)},
+				},
+				err: "zero EC part hash #0",
+			},
+			{
+				name: "zero hash at index 1",
+				hdr: &protoobject.Header{
+					EcPartHashes: [][]byte{anySHA256Hash[:], make([]byte, sha256.Size)},
+				},
+				err: "zero EC part hash #1",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for _, parent := range []bool{false, true} {
+					msg := &protoobject.Object{Header: tc.hdr}
+					want := "invalid header: " + tc.err
+					if parent {
+						msg.Header = &protoobject.Header{Split: &protoobject.Header_Split{ParentHeader: tc.hdr}}
+						want = "invalid header: invalid split header: invalid parent header: " + tc.err
+					}
+					var obj object.Object
+					require.EqualError(t, obj.FromProtoMessage(msg), want)
+					b, err := proto.Marshal(msg)
+					require.NoError(t, err)
+					require.EqualError(t, obj.Unmarshal(b), want)
+					j, err := protojson.Marshal(msg)
+					require.NoError(t, err)
+					require.EqualError(t, obj.UnmarshalJSON(j), want)
+				}
+			})
+		}
+
+		// Mutual exclusivity check must not mutate an already-populated Object.
+		var reused object.Object
+		reused.SetECPartInfo(object.NewECPartInfo(3, 4))
+		before := reused
+		err := reused.FromProtoMessage(&protoobject.Object{
+			Header: &protoobject.Header{
+				EcPartInfo:   &protoobject.Header_ECPartInfo{RuleIndex: 1, PartIndex: 2},
+				EcPartHashes: [][]byte{anySHA256Hash[:]},
+			},
+		})
+		require.EqualError(t, err, "invalid header: both EC part info and hashes are set")
+		require.Equal(t, before, reused)
+	})
+
+	t.Run("object ID", func(t *testing.T) {
+		obj := objecttest.Object()
+		original, err := obj.CalculateID()
+		require.NoError(t, err)
+
+		obj.SetECPartHashes(anyValidECPartHashes)
+		id, err := obj.CalculateID()
+		require.NoError(t, err)
+		require.NotEqual(t, original, id)
+
+		b, err := proto.MarshalOptions{Deterministic: true}.Marshal(obj.ProtoMessage().Header)
+		require.NoError(t, err)
+		require.Equal(t, oid.ID(sha256.Sum256(b)), id)
+
+		obj.SetECPartHashes(nil)
+		reset, err := obj.CalculateID()
+		require.NoError(t, err)
+		require.Equal(t, original, reset)
+	})
+}
+
 func TestObject_Attributes(t *testing.T) {
 	var obj object.Object
 	require.Zero(t, obj.Type())
@@ -1126,6 +1531,10 @@ func TestObject_FromProtoMessage(t *testing.T) {
 						{Key: "par_attr_key3", Value: "par_attr_val3"},
 						{Key: "par_attr_key2", Value: "par_attr_val2"},
 					},
+					EcPartHashes: [][]byte{
+						anyValidECPartHashes[0][:],
+						anyValidECPartHashes[1][:],
+					},
 				},
 				Children: []*refs.ObjectID{
 					protoIDFromBytes(anyValidIDs[3][:]),
@@ -1134,6 +1543,10 @@ func TestObject_FromProtoMessage(t *testing.T) {
 				},
 				SplitId: anyValidSplitIDBytes,
 				First:   protoIDFromBytes(anyValidIDs[6][:]),
+			},
+			EcPartInfo: &protoobject.Header_ECPartInfo{
+				RuleIndex: anyValidECRuleIndex,
+				PartIndex: anyValidECPartIndex,
 			},
 		},
 		Payload: anyValidRegularPayload,
@@ -1382,6 +1795,45 @@ func TestObject_FromProtoMessage(t *testing.T) {
 				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.HomomorphicHash.Sum = nil }},
 			{name: "header/split/parent/payload homomorphic checksum/negative type", err: "invalid header: invalid split header: invalid parent header: invalid payload homomorphic checksum: negative type -1",
 				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.HomomorphicHash.Type = -1 }},
+			{name: "header/EC part info and hashes both set", err: "invalid header: both EC part info and hashes are set",
+				corrupt: func(m *protoobject.Object) { m.Header.EcPartHashes = [][]byte{anySHA256Hash[:]} }},
+			{name: "header/EC part hashes/nil", err: "invalid header: invalid EC part hash #1: expected length 32, got 0",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.EcPartInfo = nil
+					m.Header.EcPartHashes = [][]byte{anySHA256Hash[:], nil}
+				}},
+			{name: "header/EC part hashes/empty", err: "invalid header: invalid EC part hash #1: expected length 32, got 0",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.EcPartInfo = nil
+					m.Header.EcPartHashes = [][]byte{anySHA256Hash[:], {}}
+				}},
+			{name: "header/EC part hashes/undersize", err: "invalid header: invalid EC part hash #1: expected length 32, got 31",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.EcPartInfo = nil
+					m.Header.EcPartHashes = [][]byte{anySHA256Hash[:], anySHA256Hash[:31]}
+				}},
+			{name: "header/EC part hashes/oversize", err: "invalid header: invalid EC part hash #1: expected length 32, got 33",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.EcPartInfo = nil
+					m.Header.EcPartHashes = [][]byte{anySHA256Hash[:], append(bytes.Clone(anySHA256Hash[:]), 1)}
+				}},
+			{name: "header/EC part hashes/zero", err: "invalid header: zero EC part hash #1",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.EcPartInfo = nil
+					m.Header.EcPartHashes = [][]byte{anySHA256Hash[:], make([]byte, 32)}
+				}},
+			{name: "header/split/parent/EC part info and hashes both set", err: "invalid header: invalid split header: invalid parent header: both EC part info and hashes are set",
+				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.EcPartInfo = &protoobject.Header_ECPartInfo{} }},
+			{name: "header/split/parent/EC part hashes/empty", err: "invalid header: invalid split header: invalid parent header: invalid EC part hash #1: expected length 32, got 0",
+				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.EcPartHashes[1] = nil }},
+			{name: "header/split/parent/EC part hashes/undersize", err: "invalid header: invalid split header: invalid parent header: invalid EC part hash #1: expected length 32, got 31",
+				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.EcPartHashes[1] = anySHA256Hash[:31] }},
+			{name: "header/split/parent/EC part hashes/oversize", err: "invalid header: invalid split header: invalid parent header: invalid EC part hash #1: expected length 32, got 33",
+				corrupt: func(m *protoobject.Object) {
+					m.Header.Split.ParentHeader.EcPartHashes[1] = append(bytes.Clone(anySHA256Hash[:]), 1)
+				}},
+			{name: "header/split/parent/EC part hashes/zero", err: "invalid header: invalid split header: invalid parent header: zero EC part hash #1",
+				corrupt: func(m *protoobject.Object) { m.Header.Split.ParentHeader.EcPartHashes[1] = make([]byte, 32) }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				m := obj.ProtoMessage()
@@ -1514,6 +1966,13 @@ func TestObject_ProtoMessage(t *testing.T) {
 	require.Equal(t, "par_attr_val3", as[1].GetValue())
 	require.Equal(t, "par_attr_key2", as[2].GetKey())
 	require.Equal(t, "par_attr_val2", as[2].GetValue())
+	require.Nil(t, ph.GetEcPartInfo())
+	require.Equal(t, [][]byte{anyValidECPartHashes[0][:], anyValidECPartHashes[1][:]}, ph.GetEcPartHashes())
+
+	require.NotNil(t, mh.GetEcPartInfo())
+	require.Equal(t, anyValidECRuleIndex, mh.GetEcPartInfo().GetRuleIndex())
+	require.Equal(t, anyValidECPartIndex, mh.GetEcPartInfo().GetPartIndex())
+	require.Empty(t, mh.GetEcPartHashes())
 }
 
 func TestObject_Marshal(t *testing.T) {
@@ -2604,7 +3063,7 @@ func TestObject_UnmarshalJSON(t *testing.T) {
 
 func TestObject_HeaderLen(t *testing.T) {
 	require.EqualValues(t, 0, object.Object{}.HeaderLen())
-	require.EqualValues(t, 1193, validObject.HeaderLen())
+	require.EqualValues(t, 1275, validObject.HeaderLen())
 }
 
 func TestObject_Address(t *testing.T) {

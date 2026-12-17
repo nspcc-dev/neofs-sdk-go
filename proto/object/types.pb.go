@@ -182,8 +182,9 @@ func (MatchType) EnumDescriptor() ([]byte, []int) {
 // attribute MUST be base-10 integers.
 //
 // By default `key` field refers to the corresponding object's `Attribute`.
-// Some Object's header fields can also be accessed by adding `$Object:`
-// prefix to the name. Here is the list of fields available via this prefix:
+// Keys with the `$Object:` prefix refer exclusively to object header fields
+// and well-known properties, never to user-defined `Attribute`s. Here is the
+// list of fields available via this prefix:
 //
 //   - $Object:version \
 //     version
@@ -205,6 +206,10 @@ func (MatchType) EnumDescriptor() ([]byte, []int) {
 //     16 byte UUIDv4 used to identify the split object hierarchy parts
 //   - $Object:split.first \
 //     object_id of the first part in split chain; non-acceptable for deprecated V1 split scheme
+//   - $Object:ecPartInfo.ruleIndex \
+//     ec_part_info.rule_index
+//   - $Object:ecPartInfo.partIndex \
+//     ec_part_info.part_index
 //
 // There are some well-known filter aliases to match objects by certain
 // properties:
@@ -225,6 +230,9 @@ func (MatchType) EnumDescriptor() ([]byte, []int) {
 // The following object attributes are not indexed and are forbidden for filters:
 //
 // * __NEOFS__NONCE
+//
+// User-defined attributes with keys starting with `$Object:` are not indexed
+// and never match search filters.
 //
 // Following filters are deprecated:
 //
@@ -450,8 +458,19 @@ type Header struct {
 	// LOCK and TOMBSTONE objects MUST have exactly one of this field or the
 	// expiration epoch attribute set.
 	ExpirationTime *uint64 `protobuf:"varint,13,opt,name=expiration_time,json=expirationTime,proto3,oneof" json:"expiration_time,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Descriptor of EC part this object is produced for. The field can be set in
+	// objects of REGULAR type only. The field MUST NOT be set along with the
+	// `ec_part_hashes` one. If object is an EC part, the field MUST be
+	// explicitly tagged even if all its fields are zero.
+	EcPartInfo *Header_ECPartInfo `protobuf:"bytes,14,opt,name=ec_part_info,json=ecPartInfo,proto3" json:"ec_part_info,omitempty"`
+	// Ordered SHA-256 hashes of parts into which payload of this object is
+	// erasure-coded. If there are multiple EC rules, elements are concatenated
+	// in the rule order. Each element must be 32 bytes long, and all-zero values
+	// are prohibited. The field can be set in objects of REGULAR type only. The field MUST NOT be set along with the `ec_part_info`
+	// one.
+	EcPartHashes  [][]byte `protobuf:"bytes,15,rep,name=ec_part_hashes,json=ecPartHashes,proto3" json:"ec_part_hashes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Header) Reset() {
@@ -573,6 +592,20 @@ func (x *Header) GetExpirationTime() uint64 {
 		return *x.ExpirationTime
 	}
 	return 0
+}
+
+func (x *Header) GetEcPartInfo() *Header_ECPartInfo {
+	if x != nil {
+		return x.EcPartInfo
+	}
+	return nil
+}
+
+func (x *Header) GetEcPartHashes() [][]byte {
+	if x != nil {
+		return x.EcPartHashes
+	}
+	return nil
 }
 
 // Object structure. Object is immutable and content-addressed. It means
@@ -799,6 +832,10 @@ func (x *ECPartID) GetPartIndex() uint32 {
 // will be considered invalid. Keys and values can't contain zero bytes as
 // well.
 //
+// The `$Object:` key prefix is reserved for accessing object header fields in
+// SEARCH and EACL. User-defined attributes with keys starting with `$Object:`
+// are not indexed for SEARCH and are ignored by EACL.
+//
 // There are some "well-known" attributes starting with `__NEOFS__` prefix
 // that affect system behaviour:
 //
@@ -827,16 +864,6 @@ func (x *ECPartID) GetPartIndex() uint32 {
 //   - __NEOFS__TICK_TOPIC \
 //     UTF-8 string topic ID that is used for object notification.
 //     DEPRECATED: attribute ignored by servers.
-//   - __NEOFS__EC_RULE_IDX \
-//     Index of EC rule in container's `PlacementPolicy.ec_rules` according to
-//     which the part was created. Base-10 integer.
-//   - __NEOFS__EC_PART_IDX \
-//     Index in the EC parts into which the parent object is divided according
-//     to `__NEOFS__EC_RULE_IDX` EC rule. Base-10 integer.
-//   - __NEOFS__EC_PART_HASHES \
-//     Ordered list of payload hashes of EC parts into which this object is
-//     divided. Hash function is SHA-256. Items are comma-separated, each item
-//     is hex-encoded.
 //
 // And some well-known attributes used by applications only:
 //
@@ -1023,6 +1050,69 @@ func (x *Header_Split) GetFirst() *refs.ObjectID {
 	return nil
 }
 
+// Groups information about erasure coding (EC) part produced from the parent
+// object.
+//
+// `rule_index` must be in range `[0; N)` where N is a total number of
+// container EC rules.
+//
+// `part_index` must be in range `[0; D+P)` where D and P are `rule_index` EC
+// rule's number of data and parity parts correspondingly.
+type Header_ECPartInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Index of EC rule in storage policy of the container identified by
+	// `Object.header.container_id` field.
+	RuleIndex uint32 `protobuf:"varint,1,opt,name=rule_index,json=ruleIndex,proto3" json:"rule_index,omitempty"`
+	// Index of the part in the list of produced EC parts.
+	PartIndex     uint32 `protobuf:"varint,2,opt,name=part_index,json=partIndex,proto3" json:"part_index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Header_ECPartInfo) Reset() {
+	*x = Header_ECPartInfo{}
+	mi := &file_proto_object_types_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Header_ECPartInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Header_ECPartInfo) ProtoMessage() {}
+
+func (x *Header_ECPartInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_object_types_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Header_ECPartInfo.ProtoReflect.Descriptor instead.
+func (*Header_ECPartInfo) Descriptor() ([]byte, []int) {
+	return file_proto_object_types_proto_rawDescGZIP(), []int{2, 2}
+}
+
+func (x *Header_ECPartInfo) GetRuleIndex() uint32 {
+	if x != nil {
+		return x.RuleIndex
+	}
+	return 0
+}
+
+func (x *Header_ECPartInfo) GetPartIndex() uint32 {
+	if x != nil {
+		return x.PartIndex
+	}
+	return 0
+}
+
 var File_proto_object_types_proto protoreflect.FileDescriptor
 
 const file_proto_object_types_proto_rawDesc = "" +
@@ -1041,7 +1131,8 @@ const file_proto_object_types_proto_rawDesc = "" +
 	"objectType\x12%\n" +
 	"\x0epayload_length\x18\x05 \x01(\x04R\rpayloadLength\x12;\n" +
 	"\fpayload_hash\x18\x06 \x01(\v2\x18.neo.fs.v2.refs.ChecksumR\vpayloadHash\x12C\n" +
-	"\x10homomorphic_hash\x18\a \x01(\v2\x18.neo.fs.v2.refs.ChecksumR\x0fhomomorphicHash\"\xba\t\n" +
+	"\x10homomorphic_hash\x18\a \x01(\v2\x18.neo.fs.v2.refs.ChecksumR\x0fhomomorphicHash\"\xf3\n" +
+	"\n" +
 	"\x06Header\x121\n" +
 	"\aversion\x18\x01 \x01(\v2\x17.neo.fs.v2.refs.VersionR\aversion\x12>\n" +
 	"\fcontainer_id\x18\x02 \x01(\v2\x1b.neo.fs.v2.refs.ContainerIDR\vcontainerID\x122\n" +
@@ -1059,7 +1150,10 @@ const file_proto_object_types_proto_rawDesc = "" +
 	"attributes\x124\n" +
 	"\x05split\x18\v \x01(\v2\x1e.neo.fs.v2.object.Header.SplitR\x05split\x12K\n" +
 	"\x10session_token_v2\x18\f \x01(\v2!.neo.fs.v2.session.SessionTokenV2R\x0esessionTokenV2\x12,\n" +
-	"\x0fexpiration_time\x18\r \x01(\x04H\x00R\x0eexpirationTime\x88\x01\x01\x1a3\n" +
+	"\x0fexpiration_time\x18\r \x01(\x04H\x00R\x0eexpirationTime\x88\x01\x01\x12E\n" +
+	"\fec_part_info\x18\x0e \x01(\v2#.neo.fs.v2.object.Header.ECPartInfoR\n" +
+	"ecPartInfo\x12$\n" +
+	"\x0eec_part_hashes\x18\x0f \x03(\fR\fecPartHashes\x1a3\n" +
 	"\tAttribute\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x1a\xf5\x02\n" +
@@ -1070,7 +1164,13 @@ const file_proto_object_types_proto_rawDesc = "" +
 	"\rparent_header\x18\x04 \x01(\v2\x18.neo.fs.v2.object.HeaderR\fparentHeader\x124\n" +
 	"\bchildren\x18\x05 \x03(\v2\x18.neo.fs.v2.refs.ObjectIDR\bchildren\x12\x19\n" +
 	"\bsplit_id\x18\x06 \x01(\fR\asplitID\x12.\n" +
-	"\x05first\x18\a \x01(\v2\x18.neo.fs.v2.refs.ObjectIDR\x05firstB\x12\n" +
+	"\x05first\x18\a \x01(\v2\x18.neo.fs.v2.refs.ObjectIDR\x05first\x1aJ\n" +
+	"\n" +
+	"ECPartInfo\x12\x1d\n" +
+	"\n" +
+	"rule_index\x18\x01 \x01(\rR\truleIndex\x12\x1d\n" +
+	"\n" +
+	"part_index\x18\x02 \x01(\rR\tpartIndexB\x12\n" +
 	"\x10_expiration_time\"\xc4\x01\n" +
 	"\x06Object\x125\n" +
 	"\tobject_id\x18\x01 \x01(\v2\x18.neo.fs.v2.refs.ObjectIDR\bobjectID\x127\n" +
@@ -1124,7 +1224,7 @@ func file_proto_object_types_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_object_types_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_object_types_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_proto_object_types_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_proto_object_types_proto_goTypes = []any{
 	(ObjectType)(0),                // 0: neo.fs.v2.object.ObjectType
 	(MatchType)(0),                 // 1: neo.fs.v2.object.MatchType
@@ -1136,49 +1236,51 @@ var file_proto_object_types_proto_goTypes = []any{
 	(*ECPartID)(nil),               // 7: neo.fs.v2.object.ECPartID
 	(*Header_Attribute)(nil),       // 8: neo.fs.v2.object.Header.Attribute
 	(*Header_Split)(nil),           // 9: neo.fs.v2.object.Header.Split
-	(*refs.Version)(nil),           // 10: neo.fs.v2.refs.Version
-	(*refs.OwnerID)(nil),           // 11: neo.fs.v2.refs.OwnerID
-	(*refs.Checksum)(nil),          // 12: neo.fs.v2.refs.Checksum
-	(*refs.ContainerID)(nil),       // 13: neo.fs.v2.refs.ContainerID
-	(*session.SessionToken)(nil),   // 14: neo.fs.v2.session.SessionToken
-	(*session.SessionTokenV2)(nil), // 15: neo.fs.v2.session.SessionTokenV2
-	(*refs.ObjectID)(nil),          // 16: neo.fs.v2.refs.ObjectID
-	(*refs.Signature)(nil),         // 17: neo.fs.v2.refs.Signature
+	(*Header_ECPartInfo)(nil),      // 10: neo.fs.v2.object.Header.ECPartInfo
+	(*refs.Version)(nil),           // 11: neo.fs.v2.refs.Version
+	(*refs.OwnerID)(nil),           // 12: neo.fs.v2.refs.OwnerID
+	(*refs.Checksum)(nil),          // 13: neo.fs.v2.refs.Checksum
+	(*refs.ContainerID)(nil),       // 14: neo.fs.v2.refs.ContainerID
+	(*session.SessionToken)(nil),   // 15: neo.fs.v2.session.SessionToken
+	(*session.SessionTokenV2)(nil), // 16: neo.fs.v2.session.SessionTokenV2
+	(*refs.ObjectID)(nil),          // 17: neo.fs.v2.refs.ObjectID
+	(*refs.Signature)(nil),         // 18: neo.fs.v2.refs.Signature
 }
 var file_proto_object_types_proto_depIdxs = []int32{
 	1,  // 0: neo.fs.v2.object.SearchFilter.match_type:type_name -> neo.fs.v2.object.MatchType
-	10, // 1: neo.fs.v2.object.ShortHeader.version:type_name -> neo.fs.v2.refs.Version
-	11, // 2: neo.fs.v2.object.ShortHeader.owner_id:type_name -> neo.fs.v2.refs.OwnerID
+	11, // 1: neo.fs.v2.object.ShortHeader.version:type_name -> neo.fs.v2.refs.Version
+	12, // 2: neo.fs.v2.object.ShortHeader.owner_id:type_name -> neo.fs.v2.refs.OwnerID
 	0,  // 3: neo.fs.v2.object.ShortHeader.object_type:type_name -> neo.fs.v2.object.ObjectType
-	12, // 4: neo.fs.v2.object.ShortHeader.payload_hash:type_name -> neo.fs.v2.refs.Checksum
-	12, // 5: neo.fs.v2.object.ShortHeader.homomorphic_hash:type_name -> neo.fs.v2.refs.Checksum
-	10, // 6: neo.fs.v2.object.Header.version:type_name -> neo.fs.v2.refs.Version
-	13, // 7: neo.fs.v2.object.Header.container_id:type_name -> neo.fs.v2.refs.ContainerID
-	11, // 8: neo.fs.v2.object.Header.owner_id:type_name -> neo.fs.v2.refs.OwnerID
-	12, // 9: neo.fs.v2.object.Header.payload_hash:type_name -> neo.fs.v2.refs.Checksum
+	13, // 4: neo.fs.v2.object.ShortHeader.payload_hash:type_name -> neo.fs.v2.refs.Checksum
+	13, // 5: neo.fs.v2.object.ShortHeader.homomorphic_hash:type_name -> neo.fs.v2.refs.Checksum
+	11, // 6: neo.fs.v2.object.Header.version:type_name -> neo.fs.v2.refs.Version
+	14, // 7: neo.fs.v2.object.Header.container_id:type_name -> neo.fs.v2.refs.ContainerID
+	12, // 8: neo.fs.v2.object.Header.owner_id:type_name -> neo.fs.v2.refs.OwnerID
+	13, // 9: neo.fs.v2.object.Header.payload_hash:type_name -> neo.fs.v2.refs.Checksum
 	0,  // 10: neo.fs.v2.object.Header.object_type:type_name -> neo.fs.v2.object.ObjectType
-	12, // 11: neo.fs.v2.object.Header.homomorphic_hash:type_name -> neo.fs.v2.refs.Checksum
-	14, // 12: neo.fs.v2.object.Header.session_token:type_name -> neo.fs.v2.session.SessionToken
+	13, // 11: neo.fs.v2.object.Header.homomorphic_hash:type_name -> neo.fs.v2.refs.Checksum
+	15, // 12: neo.fs.v2.object.Header.session_token:type_name -> neo.fs.v2.session.SessionToken
 	8,  // 13: neo.fs.v2.object.Header.attributes:type_name -> neo.fs.v2.object.Header.Attribute
 	9,  // 14: neo.fs.v2.object.Header.split:type_name -> neo.fs.v2.object.Header.Split
-	15, // 15: neo.fs.v2.object.Header.session_token_v2:type_name -> neo.fs.v2.session.SessionTokenV2
-	16, // 16: neo.fs.v2.object.Object.object_id:type_name -> neo.fs.v2.refs.ObjectID
-	17, // 17: neo.fs.v2.object.Object.signature:type_name -> neo.fs.v2.refs.Signature
-	4,  // 18: neo.fs.v2.object.Object.header:type_name -> neo.fs.v2.object.Header
-	16, // 19: neo.fs.v2.object.SplitInfo.last_part:type_name -> neo.fs.v2.refs.ObjectID
-	16, // 20: neo.fs.v2.object.SplitInfo.link:type_name -> neo.fs.v2.refs.ObjectID
-	16, // 21: neo.fs.v2.object.SplitInfo.first_part:type_name -> neo.fs.v2.refs.ObjectID
-	16, // 22: neo.fs.v2.object.Header.Split.parent:type_name -> neo.fs.v2.refs.ObjectID
-	16, // 23: neo.fs.v2.object.Header.Split.previous:type_name -> neo.fs.v2.refs.ObjectID
-	17, // 24: neo.fs.v2.object.Header.Split.parent_signature:type_name -> neo.fs.v2.refs.Signature
-	4,  // 25: neo.fs.v2.object.Header.Split.parent_header:type_name -> neo.fs.v2.object.Header
-	16, // 26: neo.fs.v2.object.Header.Split.children:type_name -> neo.fs.v2.refs.ObjectID
-	16, // 27: neo.fs.v2.object.Header.Split.first:type_name -> neo.fs.v2.refs.ObjectID
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	16, // 15: neo.fs.v2.object.Header.session_token_v2:type_name -> neo.fs.v2.session.SessionTokenV2
+	10, // 16: neo.fs.v2.object.Header.ec_part_info:type_name -> neo.fs.v2.object.Header.ECPartInfo
+	17, // 17: neo.fs.v2.object.Object.object_id:type_name -> neo.fs.v2.refs.ObjectID
+	18, // 18: neo.fs.v2.object.Object.signature:type_name -> neo.fs.v2.refs.Signature
+	4,  // 19: neo.fs.v2.object.Object.header:type_name -> neo.fs.v2.object.Header
+	17, // 20: neo.fs.v2.object.SplitInfo.last_part:type_name -> neo.fs.v2.refs.ObjectID
+	17, // 21: neo.fs.v2.object.SplitInfo.link:type_name -> neo.fs.v2.refs.ObjectID
+	17, // 22: neo.fs.v2.object.SplitInfo.first_part:type_name -> neo.fs.v2.refs.ObjectID
+	17, // 23: neo.fs.v2.object.Header.Split.parent:type_name -> neo.fs.v2.refs.ObjectID
+	17, // 24: neo.fs.v2.object.Header.Split.previous:type_name -> neo.fs.v2.refs.ObjectID
+	18, // 25: neo.fs.v2.object.Header.Split.parent_signature:type_name -> neo.fs.v2.refs.Signature
+	4,  // 26: neo.fs.v2.object.Header.Split.parent_header:type_name -> neo.fs.v2.object.Header
+	17, // 27: neo.fs.v2.object.Header.Split.children:type_name -> neo.fs.v2.refs.ObjectID
+	17, // 28: neo.fs.v2.object.Header.Split.first:type_name -> neo.fs.v2.refs.ObjectID
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_proto_object_types_proto_init() }
@@ -1194,7 +1296,7 @@ func file_proto_object_types_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_object_types_proto_rawDesc), len(file_proto_object_types_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

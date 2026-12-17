@@ -502,39 +502,105 @@ func TestClient_ObjectHead(t *testing.T) {
 					require.NoError(t, err)
 				})
 				t.Run("EC", func(t *testing.T) {
-					const ruleIdx = 1
-					partIdx := uint32(2)
+					for _, tc := range []struct {
+						name    string
+						ruleIdx uint32
+						partIdx uint32
+					}{
+						{name: "zero indices", ruleIdx: 0, partIdx: 0},
+						{name: "non-zero indices", ruleIdx: 1, partIdx: 2},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							partIdx := tc.partIdx
 
-					srv := newTestHeadObjectServer()
-					c := newTestObjectClient(t, srv)
+							srv := newTestHeadObjectServer()
+							c := newTestObjectClient(t, srv)
 
-					var opts PrmObjectHead
-					opts.SelectECPart(ruleIdx, partIdx)
-					opts.SkipChecksumVerification()
+							var opts PrmObjectHead
+							opts.SelectECPart(tc.ruleIdx, partIdx)
+							opts.SkipChecksumVerification()
 
-					srv.checkRequestECPart(ruleIdx, &partIdx)
+							srv.checkRequestECPart(tc.ruleIdx, &partIdx)
 
-					var parent object.Object
-					parent.SetID(anyOID)
+							var parent object.Object
+							parent.SetID(anyOID)
 
-					var partObj object.Object
-					partObj.SetParent(&parent)
-					partObj.SetAttributes(
-						object.NewAttribute("__NEOFS__EC_RULE_IDX", "1"),
-						object.NewAttribute("__NEOFS__EC_PART_IDX", "2"),
-					)
+							var partObj object.Object
+							partObj.SetParent(&parent)
+							partObj.SetECPartInfo(object.NewECPartInfo(tc.ruleIdx, partIdx))
 
-					srv.respondWithBody(&protoobject.HeadResponse_Body{
-						Head: &protoobject.HeadResponse_Body_Header{
-							Header: &protoobject.HeaderWithSignature{
-								Signature: neofscryptotest.Signature().ProtoMessage(),
-								Header:    partObj.ProtoMessage().Header,
-							},
+							srv.respondWithBody(&protoobject.HeadResponse_Body{
+								Head: &protoobject.HeadResponse_Body_Header{
+									Header: &protoobject.HeaderWithSignature{
+										Signature: neofscryptotest.Signature().ProtoMessage(),
+										Header:    partObj.ProtoMessage().Header,
+									},
+								},
+							})
+
+							_, err := c.ObjectHead(ctx, anyCID, anyOID, anyValidSigner, opts)
+							require.NoError(t, err)
+						})
+					}
+
+					for _, tc := range []struct {
+						name   string
+						modify func(*object.Object)
+						err    string
+					}{
+						{
+							name:   "missing EC part info",
+							modify: func(*object.Object) {},
+							err:    "missing EC part info",
 						},
-					})
+						{
+							name: "wrong rule index",
+							modify: func(o *object.Object) {
+								o.SetECPartInfo(object.NewECPartInfo(3, 2))
+							},
+							err: "wrong EC rule index: requested 1, got 3",
+						},
+						{
+							name: "wrong part index",
+							modify: func(o *object.Object) {
+								o.SetECPartInfo(object.NewECPartInfo(1, 4))
+							},
+							err: "wrong EC part index: requested 2, got 4",
+						},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							const ruleIdx = 1
+							partIdx := uint32(2)
 
-					_, err := c.ObjectHead(ctx, anyCID, anyOID, anyValidSigner, opts)
-					require.NoError(t, err)
+							srv := newTestHeadObjectServer()
+							c := newTestObjectClient(t, srv)
+
+							var opts PrmObjectHead
+							opts.SelectECPart(ruleIdx, partIdx)
+							opts.SkipChecksumVerification()
+
+							srv.checkRequestECPart(ruleIdx, &partIdx)
+
+							var parent object.Object
+							parent.SetID(anyOID)
+
+							var partObj object.Object
+							partObj.SetParent(&parent)
+							tc.modify(&partObj)
+
+							srv.respondWithBody(&protoobject.HeadResponse_Body{
+								Head: &protoobject.HeadResponse_Body_Header{
+									Header: &protoobject.HeaderWithSignature{
+										Signature: neofscryptotest.Signature().ProtoMessage(),
+										Header:    partObj.ProtoMessage().Header,
+									},
+								},
+							})
+
+							_, err := c.ObjectHead(ctx, anyCID, anyOID, anyValidSigner, opts)
+							require.EqualError(t, err, tc.err)
+						})
+					}
 				})
 			})
 		})
@@ -785,27 +851,28 @@ func TestClient_ObjectHead(t *testing.T) {
 		})
 	})
 	t.Run("EC part without signature", func(t *testing.T) {
-		srv := newTestHeadObjectServer()
-		c := newTestObjectClient(t, srv)
+		for _, tc := range []struct {
+			name string
+			info *protoobject.Header_ECPartInfo
+		}{
+			{name: "zero indices", info: &protoobject.Header_ECPartInfo{}},
+			{name: "non-zero indices", info: &protoobject.Header_ECPartInfo{RuleIndex: 1, PartIndex: 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := newTestHeadObjectServer()
+				c := newTestObjectClient(t, srv)
 
-		resp := proto.Clone(validFullObjectHeadResponseBody).(*protoobject.HeadResponse_Body)
-		obj := resp.Head.(*protoobject.HeadResponse_Body_Header)
-		obj.Header.Header.Attributes = append(obj.Header.Header.Attributes, []*protoobject.Header_Attribute{
-			{
-				Key:   object.AttributeECRuleIndex,
-				Value: "1",
-			},
-			{
-				Key:   object.AttributeECPartIndex,
-				Value: "2",
-			},
-		}...)
-		obj.Header.Signature = nil
+				resp := proto.Clone(validFullObjectHeadResponseBody).(*protoobject.HeadResponse_Body)
+				obj := resp.Head.(*protoobject.HeadResponse_Body_Header)
+				obj.Header.Header.EcPartInfo = tc.info
+				obj.Header.Signature = nil
 
-		srv.respondWithBody(resp)
+				srv.respondWithBody(resp)
 
-		_, err := c.ObjectHead(ctx, anyCID, getObjectIDForHeaderResponseBody(resp), anyValidSigner, anyValidOpts)
-		require.NoError(t, err)
+				_, err := c.ObjectHead(ctx, anyCID, getObjectIDForHeaderResponseBody(resp), anyValidSigner, anyValidOpts)
+				require.NoError(t, err)
+			})
+		}
 	})
 }
 
@@ -992,73 +1059,148 @@ func TestClient_ObjectGetInit(t *testing.T) {
 					require.NoError(t, checkSplitInfoTransport(*e.SplitInfo(), validFullObjectSplitInfoGetResponseBody.GetSplitInfo()))
 				})
 				t.Run("EC", func(t *testing.T) {
-					const ruleIdx = 1
-					partIdx := uint32(2)
 					fldVersion := &protorefs.Version{Major: 2, Minor: 28}
 
 					t.Run("any part", func(t *testing.T) {
-						srv := newTestGetObjectServer()
-						srv.checkRequestAPIVersion(fldVersion)
+						for _, tc := range []struct {
+							name        string
+							ruleIdx     uint32
+							respPartIdx uint32
+						}{
+							{name: "zero indices", ruleIdx: 0, respPartIdx: 0},
+							{name: "non-zero indices", ruleIdx: 1, respPartIdx: 3},
+						} {
+							t.Run(tc.name, func(t *testing.T) {
+								srv := newTestGetObjectServer()
+								srv.checkRequestAPIVersion(fldVersion)
 
-						c := newTestObjectClientWithVersion(t, srv, fldVersion)
-						c.apiVersion = fldVersion // override current if lower
+								c := newTestObjectClientWithVersion(t, srv, fldVersion)
+								c.apiVersion = fldVersion // override current if lower
 
-						var opts PrmObjectGet
-						opts.SelectAnyECPart(ruleIdx)
-						opts.SkipChecksumVerification()
+								var opts PrmObjectGet
+								opts.SelectAnyECPart(tc.ruleIdx)
+								opts.SkipChecksumVerification()
 
-						srv.checkRequestECPart(ruleIdx, nil)
+								srv.checkRequestECPart(tc.ruleIdx, nil)
 
-						var parent object.Object
-						parent.SetID(anyOID)
+								var parent object.Object
+								parent.SetID(anyOID)
 
-						var partObj object.Object
-						partObj.SetParent(&parent)
-						partObj.SetAttributes(
-							object.NewAttribute("__NEOFS__EC_RULE_IDX", "1"),
-							object.NewAttribute("__NEOFS__EC_PART_IDX", "3"),
-						)
+								var partObj object.Object
+								partObj.SetParent(&parent)
+								partObj.SetECPartInfo(object.NewECPartInfo(tc.ruleIdx, tc.respPartIdx))
 
-						srv.respondWithObject(&protoobject.GetResponse_Body_Init{
-							ObjectId:  oidtest.ID().ProtoMessage(),
-							Signature: neofscryptotest.Signature().ProtoMessage(),
-							Header:    partObj.ProtoMessage().Header,
-						}, nil)
+								srv.respondWithObject(&protoobject.GetResponse_Body_Init{
+									ObjectId:  oidtest.ID().ProtoMessage(),
+									Signature: neofscryptotest.Signature().ProtoMessage(),
+									Header:    partObj.ProtoMessage().Header,
+								}, nil)
 
-						_, _, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, opts)
-						require.NoError(t, err)
+								_, _, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, opts)
+								require.NoError(t, err)
+							})
+						}
 					})
 
-					srv := newTestGetObjectServer()
-					srv.checkRequestAPIVersion(fldVersion)
+					for _, tc := range []struct {
+						name    string
+						ruleIdx uint32
+						partIdx uint32
+					}{
+						{name: "zero indices", ruleIdx: 0, partIdx: 0},
+						{name: "non-zero indices", ruleIdx: 1, partIdx: 2},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							partIdx := tc.partIdx
 
-					c := newTestObjectClientWithVersion(t, srv, fldVersion)
-					c.apiVersion = fldVersion // override current if lower
+							srv := newTestGetObjectServer()
+							srv.checkRequestAPIVersion(fldVersion)
 
-					var opts PrmObjectGet
-					opts.SelectECPart(ruleIdx, partIdx)
-					opts.SkipChecksumVerification()
+							c := newTestObjectClientWithVersion(t, srv, fldVersion)
+							c.apiVersion = fldVersion // override current if lower
 
-					srv.checkRequestECPart(ruleIdx, &partIdx)
+							var opts PrmObjectGet
+							opts.SelectECPart(tc.ruleIdx, partIdx)
+							opts.SkipChecksumVerification()
 
-					var parent object.Object
-					parent.SetID(anyOID)
+							srv.checkRequestECPart(tc.ruleIdx, &partIdx)
 
-					var partObj object.Object
-					partObj.SetParent(&parent)
-					partObj.SetAttributes(
-						object.NewAttribute("__NEOFS__EC_RULE_IDX", "1"),
-						object.NewAttribute("__NEOFS__EC_PART_IDX", "2"),
-					)
+							var parent object.Object
+							parent.SetID(anyOID)
 
-					srv.respondWithObject(&protoobject.GetResponse_Body_Init{
-						ObjectId:  oidtest.ID().ProtoMessage(),
-						Signature: neofscryptotest.Signature().ProtoMessage(),
-						Header:    partObj.ProtoMessage().Header,
-					}, nil)
+							var partObj object.Object
+							partObj.SetParent(&parent)
+							partObj.SetECPartInfo(object.NewECPartInfo(tc.ruleIdx, partIdx))
 
-					_, _, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, opts)
-					require.NoError(t, err)
+							srv.respondWithObject(&protoobject.GetResponse_Body_Init{
+								ObjectId:  oidtest.ID().ProtoMessage(),
+								Signature: neofscryptotest.Signature().ProtoMessage(),
+								Header:    partObj.ProtoMessage().Header,
+							}, nil)
+
+							_, _, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, opts)
+							require.NoError(t, err)
+						})
+					}
+
+					for _, tc := range []struct {
+						name   string
+						modify func(*object.Object)
+						err    string
+					}{
+						{
+							name:   "missing EC part info",
+							modify: func(*object.Object) {},
+							err:    "read header: missing EC part info",
+						},
+						{
+							name: "wrong rule index",
+							modify: func(o *object.Object) {
+								o.SetECPartInfo(object.NewECPartInfo(3, 2))
+							},
+							err: "read header: wrong EC rule index: requested 1, got 3",
+						},
+						{
+							name: "wrong part index",
+							modify: func(o *object.Object) {
+								o.SetECPartInfo(object.NewECPartInfo(1, 4))
+							},
+							err: "read header: wrong EC part index: requested 2, got 4",
+						},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							const ruleIdx = 1
+							partIdx := uint32(2)
+
+							srv := newTestGetObjectServer()
+							srv.checkRequestAPIVersion(fldVersion)
+
+							c := newTestObjectClientWithVersion(t, srv, fldVersion)
+							c.apiVersion = fldVersion // override current if lower
+
+							var opts PrmObjectGet
+							opts.SelectECPart(ruleIdx, partIdx)
+							opts.SkipChecksumVerification()
+
+							srv.checkRequestECPart(ruleIdx, &partIdx)
+
+							var parent object.Object
+							parent.SetID(anyOID)
+
+							var partObj object.Object
+							partObj.SetParent(&parent)
+							tc.modify(&partObj)
+
+							srv.respondWithObject(&protoobject.GetResponse_Body_Init{
+								ObjectId:  oidtest.ID().ProtoMessage(),
+								Signature: neofscryptotest.Signature().ProtoMessage(),
+								Header:    partObj.ProtoMessage().Header,
+							}, nil)
+
+							_, _, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, opts)
+							require.EqualError(t, err, tc.err)
+						})
+					}
 				})
 			})
 		})
@@ -1857,27 +1999,28 @@ func TestClient_ObjectGetInit(t *testing.T) {
 		})
 	})
 	t.Run("EC part without signature", func(t *testing.T) {
-		srv := newTestGetObjectServer()
-		c := newTestObjectClient(t, srv)
+		for _, tc := range []struct {
+			name string
+			info *protoobject.Header_ECPartInfo
+		}{
+			{name: "zero indices", info: &protoobject.Header_ECPartInfo{}},
+			{name: "non-zero indices", info: &protoobject.Header_ECPartInfo{RuleIndex: 1, PartIndex: 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := newTestGetObjectServer()
+				c := newTestObjectClient(t, srv)
 
-		resp := proto.Clone(validFullHeadingObjectGetResponseBody).(*protoobject.GetResponse_Body)
-		obj := resp.ObjectPart.(*protoobject.GetResponse_Body_Init_)
-		obj.Init.Header.Attributes = append(obj.Init.Header.Attributes, []*protoobject.Header_Attribute{
-			{
-				Key:   object.AttributeECRuleIndex,
-				Value: "1",
-			},
-			{
-				Key:   object.AttributeECPartIndex,
-				Value: "2",
-			},
-		}...)
-		obj.Init.Signature = nil
+				resp := proto.Clone(validFullHeadingObjectGetResponseBody).(*protoobject.GetResponse_Body)
+				obj := resp.ObjectPart.(*protoobject.GetResponse_Body_Init_)
+				obj.Init.Header.EcPartInfo = tc.info
+				obj.Init.Signature = nil
 
-		srv.respondWithObject(resp.GetInit(), [][]byte{})
+				srv.respondWithObject(resp.GetInit(), [][]byte{})
 
-		_, _, err := c.ObjectGetInit(ctx, anyCID, getObjectIDForGetResponseBody(resp), anyValidSigner, anyValidOpts)
-		require.NoError(t, err)
+				_, _, err := c.ObjectGetInit(ctx, anyCID, getObjectIDForGetResponseBody(resp), anyValidSigner, anyValidOpts)
+				require.NoError(t, err)
+			})
+		}
 	})
 }
 

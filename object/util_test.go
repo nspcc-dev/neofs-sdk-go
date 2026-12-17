@@ -19,6 +19,8 @@ const (
 	anyValidCreationEpoch   = uint64(13233261290750647837)
 	anyValidPayloadSize     = uint64(5544264194415343420)
 	anyValidType            = object.Type(2082391263)
+	anyValidECRuleIndex     = uint32(1592837465)
+	anyValidECPartIndex     = uint32(2847561923)
 )
 
 var (
@@ -81,6 +83,7 @@ var (
 		119, 200, 105, 52, 91, 252, 148, 199, 88, 148, 237, 211}
 	emptySHA256Hash = [sha256.Size]byte{227, 176, 196, 66, 152, 252, 28, 20, 154, 251, 244, 200, 153, 111, 185, 36, 39, 174, 65,
 		228, 100, 155, 147, 76, 164, 149, 153, 27, 120, 82, 184, 85}
+	anyValidECPartHashes = [][sha256.Size]byte{anySHA256Hash, anyValidPayloadChecksum}
 )
 
 func protoIDFromBytes(b []byte) *refs.ObjectID {
