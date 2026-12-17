@@ -1423,3 +1423,66 @@ func TestPutPayloadSizeFromSeeker(t *testing.T) {
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
 }
+
+func TestInitPutKeepsHeaderVersion(t *testing.T) {
+	ver := version.New(2, 17)
+	cur := version.Current()
+
+	for _, tc := range []struct {
+		name           string
+		size, maxChunk uint64
+	}{
+		{name: "no split", size: 1024, maxChunk: 1024},
+		{name: "split", size: 1024, maxChunk: 256},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, opts := randomInput(tc.size, tc.maxChunk)
+
+			var hdr object.Object
+			hdr.SetContainerID(in.container)
+			hdr.SetOwner(in.owner)
+			hdr.SetVersion(&ver)
+
+			mw := &memoryWriter{opts: opts}
+			w, err := slicer.InitPut(t.Context(), mw, hdr, in.signer, opts)
+			require.NoError(t, err)
+			_, err = w.Write(in.payload)
+			require.NoError(t, err)
+			require.NoError(t, w.Close())
+			objs := mw.headers
+
+			if tc.size <= tc.maxChunk {
+				require.Len(t, objs, 1)
+				require.Equal(t, &ver, objs[0].Version())
+				return
+			}
+
+			require.Greater(t, len(objs), 1)
+			var parents int
+			for _, o := range objs {
+				require.Equal(t, &cur, o.Version(), "child objects must have current version")
+				if par := o.Parent(); par != nil {
+					require.Equal(t, &ver, par.Version(), "parent header must keep its version")
+					parents++
+				}
+			}
+			require.NotNil(t, objs[len(objs)-1].Parent(), "link object must carry the parent header")
+			require.NotZero(t, parents)
+		})
+	}
+
+	t.Run("unset", func(t *testing.T) {
+		in, opts := randomInput(1024, 1024)
+
+		var hdr object.Object
+		hdr.SetContainerID(in.container)
+		hdr.SetOwner(in.owner)
+
+		mw := &memoryWriter{opts: opts}
+		w, err := slicer.InitPut(t.Context(), mw, hdr, in.signer, opts)
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+		require.Len(t, mw.headers, 1)
+		require.Equal(t, &cur, mw.headers[0].Version())
+	})
+}
