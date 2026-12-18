@@ -334,5 +334,5 @@ func (x QuotaExceeded) protoMessage() *protostatus.Status {
 	if x.msg == "" {
 		x.msg = defaultQuotaExceededMsg
 	}
-	return &protostatus.Status{Code: protostatus.QuotaExceeded, Message: x.msg}
+	return &protostatus.Status{Code: protostatus.QuotaExceeded, Message: x.msg, Details: x.dts}
 }
