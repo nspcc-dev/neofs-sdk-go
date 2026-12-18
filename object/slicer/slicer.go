@@ -46,6 +46,10 @@ type NetworkedClient interface {
 	NetworkInfo(ctx context.Context, prm client.PrmNetworkInfo) (netmap.NetworkInfo, error)
 }
 
+// ModifyObjectHeaderFunc allows to modify header of the objects with chunked
+// payload if needed.
+type ModifyObjectHeaderFunc = func(header *object.Object, chunks [][]byte) error
+
 // Slicer converts input raw data streams into NeoFS objects. Working Slicer
 // must be constructed via New.
 type Slicer struct {
@@ -243,25 +247,15 @@ func remainingSize(data io.Reader) (uint64, bool) {
 	return uint64(end - cur), true
 }
 
-// headerData extract required fields from header, otherwise throw the error.
-func headerData(header object.Object) (cid.ID, user.ID, error) {
+func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Object, signer user.Signer, opts Options) (*PayloadWriter, error) {
 	containerID := header.GetContainerID()
 	if containerID.IsZero() {
-		return cid.ID{}, user.ID{}, fmt.Errorf("container-id: %w", ErrIncompleteHeader)
+		return nil, fmt.Errorf("container-id: %w", ErrIncompleteHeader)
 	}
 
 	owner := header.Owner()
 	if owner.IsZero() {
-		return cid.ID{}, user.ID{}, fmt.Errorf("owner: %w", ErrIncompleteHeader)
-	}
-
-	return containerID, owner, nil
-}
-
-func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Object, signer user.Signer, opts Options) (*PayloadWriter, error) {
-	containerID, owner, err := headerData(header)
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("owner: %w", ErrIncompleteHeader)
 	}
 
 	var prm client.PrmObjectPutInit
@@ -290,17 +284,7 @@ func initPayloadStream(ctx context.Context, ow ObjectWriter, header object.Objec
 	currentVersion := version.Current()
 	header.SetVersion(&currentVersion)
 
-	var stubObject object.Object
-	stubObject.SetVersion(&currentVersion)
-	stubObject.SetContainerID(containerID)
-	stubObject.SetCreationEpoch(opts.currentNeoFSEpoch)
-	stubObject.SetType(object.TypeRegular)
-	stubObject.SetOwner(owner)
-	if opts.sessionTokenV2 != nil {
-		stubObject.SetSessionTokenV2(opts.sessionTokenV2)
-	} else if opts.sessionToken != nil {
-		stubObject.SetSessionToken(opts.sessionToken)
-	}
+	stubObject := newChildObjectHeader(header)
 
 	res := &PayloadWriter{
 		ctx:                ctx,
@@ -626,11 +610,7 @@ func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetad
 		x.firstObject = &id
 	}
 
-	var measuredObject object.MeasuredObject
-	measuredObject.SetObjectSize(uint32(meta.length))
-	measuredObject.SetObjectID(id)
-
-	x.writtenChildren = append(x.writtenChildren, measuredObject)
+	extendSplitChain(&x.writtenChildren, id, meta.length)
 
 	if x.withSplit && last {
 		var linkObj object.Link
@@ -646,7 +626,7 @@ func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetad
 		payloadAsBuffers := [][]byte{payload}
 
 		if uint64(len(payload)) > x.payloadSizeLimit {
-			return fmt.Errorf("link's payload exceeds max available size: %d > %d", uint64(len(payload)), x.payloadSizeLimit)
+			return newLinkerPayloadLimitOverflow(x.payloadSizeLimit, len(payload))
 		}
 
 		meta.reset()
@@ -661,25 +641,20 @@ func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetad
 	return nil
 }
 
-func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadBuffers [][]byte, virtualObject bool) (oid.ID, error) {
+func sealSplitLeafObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadChunks [][]byte, modifyHeaderFn ModifyObjectHeaderFunc) error {
 	header.SetPayloadChecksum(checksum.NewFromHash(checksum.SHA256, meta.checksum))
 	header.SetPayloadSize(meta.length)
 
-	if x.splitChainModifier != nil && !virtualObject {
-		payloadReaders := make([]io.Reader, len(payloadBuffers))
-		for i := range payloadBuffers {
-			payloadReaders[i] = bytes.NewReader(payloadBuffers[i])
-		}
-
-		err := x.splitChainModifier(header, io.MultiReader(payloadReaders...))
+	if modifyHeaderFn != nil {
+		err := modifyHeaderFn(header, payloadChunks)
 		if err != nil {
-			return oid.ID{}, fmt.Errorf("split chain modifier error: %w", err)
+			return fmt.Errorf("split chain modifier error: %w", err)
 		}
 	}
 
 	id, err := header.CalculateID()
 	if err != nil {
-		return id, fmt.Errorf("calculate ID: %w", err)
+		return fmt.Errorf("calculate ID: %w", err)
 	}
 
 	header.SetID(id)
@@ -688,12 +663,33 @@ func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dyna
 
 	err = sig.Calculate(signer, id.Marshal())
 	if err != nil {
-		return id, fmt.Errorf("sign object ID: %w", err)
+		return fmt.Errorf("sign object ID: %w", err)
 	}
 
 	header.SetSignature(&sig)
 
-	return id, nil
+	return nil
+}
+
+func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadBuffers [][]byte, virtualObject bool) (oid.ID, error) {
+	var modifyFn ModifyObjectHeaderFunc
+	if x.splitChainModifier != nil && !virtualObject {
+		modifyFn = func(header *object.Object, chunks [][]byte) error {
+			payloadReaders := make([]io.Reader, len(chunks))
+			for i := range chunks {
+				payloadReaders[i] = bytes.NewReader(chunks[i])
+			}
+
+			return x.splitChainModifier(header, io.MultiReader(payloadReaders...))
+		}
+	}
+
+	err := sealSplitLeafObject(signer, meta, header, payloadBuffers, modifyFn)
+	if err != nil {
+		return oid.ID{}, err
+	}
+
+	return header.GetID(), nil
 }
 
 func (x *PayloadWriter) writeInMemObject(ctx context.Context, signer user.Signer, w ObjectWriter, header object.Object, payloadBuffers [][]byte, meta dynamicObjectMetadata, prm client.PrmObjectPutInit) (oid.ID, error) {
@@ -766,4 +762,21 @@ func (x *dynamicObjectMetadata) accumulateNextPayloadChunk(chunk []byte) {
 func (x *dynamicObjectMetadata) reset() {
 	x.length = 0
 	x.checksum.Reset()
+}
+
+func newChildObjectHeader(parent object.Object) object.Object {
+	var child object.Object
+	child.SetVersion(parent.Version())
+	child.SetContainerID(parent.GetContainerID())
+	child.SetOwner(parent.Owner())
+	child.SetCreationEpoch(parent.CreationEpoch())
+	child.SetType(object.TypeRegular)
+	child.SetSessionTokenV2(parent.SessionTokenV2())
+	child.SetSessionToken(parent.SessionToken())
+
+	return child
+}
+
+func newLinkerPayloadLimitOverflow(limit uint64, actual int) error {
+	return fmt.Errorf("link's payload exceeds max available size: %d > %d", actual, limit)
 }
