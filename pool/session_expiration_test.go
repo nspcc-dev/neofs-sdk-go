@@ -40,16 +40,19 @@ type sessionTestServer struct {
 	protosession.UnimplementedSessionServiceServer
 	protoobject.UnimplementedObjectServiceServer
 
-	pub             []byte
-	addr            string
-	epoch           atomic.Uint64
-	createdSessions atomic.Uint32
+	pub              []byte
+	addr             string
+	epoch            atomic.Uint64
+	createdSessions  atomic.Uint32
+	healthChecks     atomic.Uint32
+	networkInfoCalls atomic.Uint32
 	// V2 sessions with lower expiration (Unix time) are rejected
 	minExpV2    atomic.Uint64
 	rejectEarly atomic.Bool
 }
 
 func (s *sessionTestServer) LocalNodeInfo(context.Context, *protonetmap.LocalNodeInfoRequest) (*protonetmap.LocalNodeInfoResponse, error) {
+	s.healthChecks.Add(1)
 	return &protonetmap.LocalNodeInfoResponse{Body: &protonetmap.LocalNodeInfoResponse_Body{
 		Version:  version.Current().ProtoMessage(),
 		NodeInfo: &protonetmap.NodeInfo{PublicKey: s.pub, Addresses: []string{s.addr}},
@@ -57,6 +60,7 @@ func (s *sessionTestServer) LocalNodeInfo(context.Context, *protonetmap.LocalNod
 }
 
 func (s *sessionTestServer) NetworkInfo(context.Context, *protonetmap.NetworkInfoRequest) (*protonetmap.NetworkInfoResponse, error) {
+	s.networkInfoCalls.Add(1)
 	var ni netmap.NetworkInfo
 	ni.SetCurrentEpoch(s.epoch.Load())
 	ni.SetMaxObjectSize(1024)
@@ -178,6 +182,30 @@ func TestSessionV1Expiration(t *testing.T) {
 		require.ErrorIs(t, put(), apistatus.ErrSessionTokenExpired)
 		require.NoError(t, put())
 		require.EqualValues(t, 2, s.createdSessions.Load())
+	})
+
+	t.Run("epoch is refreshed in background", func(t *testing.T) {
+		opts := DefaultOptions()
+		opts.SetClientRebalanceInterval(10 * time.Millisecond)
+		s, put, p := newSessionTestPool(t, opts)
+		require.NoError(t, put())
+
+		s.epoch.Store(108)
+		require.Eventually(t, func() bool { return p.cache.epoch.Load() == 108 }, 5*time.Second, 10*time.Millisecond)
+		require.NoError(t, put())
+		require.EqualValues(t, 2, s.createdSessions.Load())
+	})
+
+	t.Run("epoch is not refreshed for V2 sessions", func(t *testing.T) {
+		opts := DefaultOptions()
+		opts.UseV2Sessions()
+		opts.SetClientRebalanceInterval(10 * time.Millisecond)
+		s, _, _ := newSessionTestPool(t, opts)
+
+		// the client requests network info once on dial
+		calls, checks := s.networkInfoCalls.Load(), s.healthChecks.Load()
+		require.Eventually(t, func() bool { return s.healthChecks.Load() >= checks+3 }, 5*time.Second, 10*time.Millisecond)
+		require.Equal(t, calls, s.networkInfoCalls.Load())
 	})
 
 	t.Run("late failure does not drop newer session", func(t *testing.T) {

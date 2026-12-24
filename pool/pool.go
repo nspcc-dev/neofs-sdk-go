@@ -507,6 +507,9 @@ func (x *InitParameters) SetHealthcheckTimeout(timeout time.Duration) {
 }
 
 // SetClientRebalanceInterval specifies the interval for updating nodes health status.
+// Unless V2 sessions are used (see [InitParameters.UseV2Sessions]), the current
+// epoch is refreshed with the same interval to detect expired V1 session tokens,
+// so raising the interval delays the detection.
 //
 // See also [Pool.Dial].
 func (x *InitParameters) SetClientRebalanceInterval(interval time.Duration) {
@@ -813,7 +816,8 @@ func NewPool(options InitParameters) (*Pool, error) {
 
 // Dial establishes a connection to the servers from the NeoFS network.
 // It also starts a routine that checks the health of the nodes and
-// restores connections to the unhealthy ones.
+// restores connections to the unhealthy ones. Unless V2 sessions are used, the
+// routine also refreshes the current epoch to detect expired V1 session tokens.
 // Returns an error describing failure reason.
 //
 // If failed, the Pool SHOULD NOT be used.
@@ -971,9 +975,27 @@ func (p *Pool) startRebalance(ctx context.Context) {
 			return
 		case <-ticker.C:
 			p.updateNodesHealth(ctx)
+			p.refreshEpoch(ctx)
 			ticker.Reset(p.rebalanceParams.clientRebalanceInterval)
 		}
 	}
+}
+
+// refreshEpoch requests the current epoch to detect expired V1 session tokens
+// even if the user never calls [Pool.NetworkInfo]. V2 tokens expire by time, so
+// they do not need it.
+func (p *Pool) refreshEpoch(ctx context.Context) {
+	if p.useV2Sessions {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, p.rebalanceParams.nodeRequestTimeout)
+	defer cancel()
+
+	// the epoch is remembered by sdkClientWrapper
+	// we skip error check intentionally, we have nothing to do with it,
+	// if it happens here, even logging.
+	_, _ = p.NetworkInfo(ctx, sdkClient.PrmNetworkInfo{})
 }
 
 func (p *Pool) updateNodesHealth(ctx context.Context) {
