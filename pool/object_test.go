@@ -134,7 +134,7 @@ func (x mockedClientWrapper) restartIfUnhealthy(context.Context) bool {
 }
 func (x mockedClientWrapper) getClient() (sdkClientInterface, error) { panic("must not be called") }
 func (x mockedClientWrapper) getRawClient() (*client.Client, error)  { panic("must not be called") }
-func (x mockedClientWrapper) Close() error                           { panic("must not be called") }
+func (x mockedClientWrapper) Close() error                           { return nil }
 
 type objectGetOnlyClient struct {
 	noOtherClientCalls
@@ -212,7 +212,7 @@ func TestPool_ObjectGetInit(t *testing.T) {
 	p, err := New(nodes, usertest.User().RFC6979, poolOpts)
 	require.NoError(t, err)
 	require.NoError(t, p.Dial(ctx))
-	t.Cleanup(func() { _ = p.Close })
+	t.Cleanup(func() { _ = p.Close() })
 
 	hdr, pld, err := p.ObjectGetInit(context.Background(), cnrID, objID, usr, getOpts)
 	require.Equal(t, err, getClient.err)
@@ -294,7 +294,7 @@ func TestPool_ObjectHead(t *testing.T) {
 	p, err := New(nodes, usertest.User().RFC6979, poolOpts)
 	require.NoError(t, err)
 	require.NoError(t, p.Dial(ctx))
-	t.Cleanup(func() { _ = p.Close })
+	t.Cleanup(func() { _ = p.Close() })
 
 	hdr, err := p.ObjectHead(context.Background(), cnrID, objID, usr, headOpts)
 	require.Equal(t, err, headClient.err)
@@ -394,7 +394,7 @@ func TestPool_SearchObjects(t *testing.T) {
 	p, err := New(nodes, usertest.User().RFC6979, poolOpts)
 	require.NoError(t, err)
 	require.NoError(t, p.Dial(ctx))
-	t.Cleanup(func() { _ = p.Close })
+	t.Cleanup(func() { _ = p.Close() })
 
 	items, cursor, err := p.SearchObjects(ctx, cnrID, fs, attrs, reqCursor, signer, opts)
 	require.Equal(t, items, searchClient.items)

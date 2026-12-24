@@ -274,7 +274,7 @@ func (m *mockClient) GetNodeSession(neofscrypto.PublicKey) *session.Object {
 func (m *mockClient) ResetSessions() {
 }
 
-func (m *mockClient) Close() error { panic("unimplemented") }
+func (m *mockClient) Close() error { return nil }
 
 func (m *mockClient) address() string {
 	return m.addr
