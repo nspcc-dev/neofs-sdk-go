@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nspcc-dev/neofs-sdk-go/accounting"
 	sdkClient "github.com/nspcc-dev/neofs-sdk-go/client"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
@@ -77,6 +78,18 @@ type sdkClientWrapper struct {
 
 	nodeSession nodeSessionContainer
 	addr        string
+	cache       *sessionCache
+}
+
+// NetworkInfo calls the underlying client and remembers the received epoch to
+// detect expired session tokens.
+func (c *sdkClientWrapper) NetworkInfo(ctx context.Context, prm sdkClient.PrmNetworkInfo) (netmap.NetworkInfo, error) {
+	ni, err := c.sdkClientInterface.NetworkInfo(ctx, prm)
+	if err == nil {
+		c.cache.updateEpoch(ni.CurrentEpoch())
+	}
+
+	return ni, err
 }
 
 // nodeSessionContainer represents storage for a session tokens. It contains only basics session info: id, pub key, expiration.
@@ -85,6 +98,7 @@ type sdkClientWrapper struct {
 type nodeSessionContainer interface {
 	SetNodeSession(*session.Object, neofscrypto.PublicKey)
 	GetNodeSession(neofscrypto.PublicKey) *session.Object
+	DeleteNodeSession(uuid.UUID)
 	ResetSessions()
 }
 
@@ -192,6 +206,7 @@ type wrapperPrm struct {
 	statisticCallback        stat.OperationCallback
 	buffers                  *sync.Pool
 	nodeSessionCacheSize     int
+	epoch                    *atomic.Uint64
 }
 
 // getNewClient returns a new [sdkClient.Client] instance using internal parameters.
@@ -211,7 +226,12 @@ func newWrapper(prm wrapperPrm) (*clientWrapper, error) {
 		cacheSize = defaultNodeSessionCacheSize
 	}
 
-	cache, err := newCache(cacheSize)
+	epoch := prm.epoch
+	if epoch == nil {
+		epoch = new(atomic.Uint64)
+	}
+
+	cache, err := newCache(cacheSize, epoch)
 	if err != nil {
 		return nil, fmt.Errorf("cacheNodeSessions: %w", err)
 	}
@@ -359,6 +379,10 @@ func (c *clientWrapper) GetNodeSession(pubKey neofscrypto.PublicKey) *session.Ob
 	}
 
 	return nil
+}
+
+func (c *clientWrapper) DeleteNodeSession(id uuid.UUID) {
+	c.nodeSessionCache.DeleteV1(id)
 }
 
 func (c *clientWrapper) ResetSessions() {
@@ -755,7 +779,7 @@ func NewPool(options InitParameters) (*Pool, error) {
 		options.sessionCacheSize = defaultSessionCacheSize
 	}
 
-	cache, err := newCache(options.sessionCacheSize)
+	cache, err := newCache(options.sessionCacheSize, new(atomic.Uint64))
 	if err != nil {
 		return nil, fmt.Errorf("couldn't create cache: %w", err)
 	}
@@ -895,6 +919,7 @@ func fillDefaultInitParams(params *InitParameters, cache *sessionCache, statisti
 				statisticCallback:        statisticCallback,
 				buffers:                  buffers,
 				nodeSessionCacheSize:     params.nodeSessionCacheSize,
+				epoch:                    cache.epoch,
 			}
 			return newWrapper(prm)
 		})
@@ -1103,14 +1128,20 @@ func cacheKeyForSessionV2(address string, signer neofscrypto.Signer, cnr cid.ID,
 	return fmt.Sprintf("%s%s%s%s", address, neofscrypto.PublicKeyBytes(signer.Public()), cnr, hash)
 }
 
-func (p *Pool) checkSessionTokenErr(err error, address string, cl nodeSessionContainer) {
-	if err == nil {
+// checkSessionTokenErr forgets the session used in the request if the server
+// rejected it. Other sessions are kept: they may be newer than the failed one or
+// not related to it, e.g. when the session is provided by the caller.
+func (p *Pool) checkSessionTokenErr(err error, cl nodeSessionContainer, used containerSessionParams) {
+	if !errors.Is(err, apistatus.ErrSessionTokenNotFound) && !errors.Is(err, apistatus.ErrSessionTokenExpired) {
 		return
 	}
 
-	if errors.Is(err, apistatus.ErrSessionTokenNotFound) || errors.Is(err, apistatus.ErrSessionTokenExpired) {
-		p.cache.DeleteByPrefix(address)
-		cl.ResetSessions()
+	if tok, err := used.GetSession(); err == nil {
+		p.cache.DeleteV1(tok.ID())
+		cl.DeleteNodeSession(tok.ID())
+	}
+	if tok, err := used.GetSessionV2(); err == nil {
+		p.cache.DeleteV2(*tok)
 	}
 }
 
@@ -1172,6 +1203,7 @@ func (p *Pool) sdkClientExcept(tried []internalClient) (*sdkClientWrapper, inter
 			sdkClientInterface: cl,
 			nodeSession:        conn,
 			addr:               conn.address(),
+			cache:              p.cache,
 		}, conn, nil
 	}
 }

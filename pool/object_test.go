@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/nspcc-dev/neofs-sdk-go/accounting"
 	bearertest "github.com/nspcc-dev/neofs-sdk-go/bearer/test"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
@@ -127,8 +128,9 @@ func (x mockedClientWrapper) SetNodeSession(*session.Object, neofscrypto.PublicK
 func (x mockedClientWrapper) GetNodeSession(neofscrypto.PublicKey) *session.Object {
 	panic("must not be called")
 }
-func (x mockedClientWrapper) ResetSessions()             { panic("must not be called") }
-func (x mockedClientWrapper) dial(context.Context) error { return nil }
+func (x mockedClientWrapper) DeleteNodeSession(uuid.UUID) { panic("must not be called") }
+func (x mockedClientWrapper) ResetSessions()              { panic("must not be called") }
+func (x mockedClientWrapper) dial(context.Context) error  { return nil }
 func (x mockedClientWrapper) restartIfUnhealthy(context.Context) bool {
 	return true
 }

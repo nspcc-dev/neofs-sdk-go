@@ -52,7 +52,7 @@ func TestHealthyReweight(t *testing.T) {
 		names   = []string{"node0", "node1"}
 	)
 
-	cache, err := newCache(defaultSessionCacheSize)
+	cache, err := newCache(defaultSessionCacheSize, new(atomic.Uint64))
 	require.NoError(t, err)
 
 	client1 := newMockClient(names[0], neofscryptotest.Signer())
