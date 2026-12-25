@@ -2,9 +2,11 @@ package protobuf_test
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math"
 	"net"
+	"syscall"
 	"testing"
 
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
@@ -361,6 +363,20 @@ func newTCPPipe(t *testing.T) (*countingConn, net.Conn) {
 	return &countingConn{TCPConn: client.(*net.TCPConn)}, server
 }
 
+// badCountConn is a custom [syscall.Conn] without vectored writes support.
+type badCountConn struct {
+	net.Conn
+	delta int
+}
+
+func (x badCountConn) SyscallConn() (syscall.RawConn, error) { panic("unimplemented") }
+
+func (x badCountConn) Write(p []byte) (int, error) { return len(p) + x.delta, nil }
+
+type writerFunc func([]byte) (int, error)
+
+func (x writerFunc) Write(p []byte) (int, error) { return x(p) }
+
 func TestBuffersSlice_WriteTo(t *testing.T) {
 	newSlice := func() iprotobuf.BuffersSlice {
 		bs := iprotobuf.NewBuffersSlice(mem.BufferSlice{
@@ -381,6 +397,40 @@ func TestBuffersSlice_WriteTo(t *testing.T) {
 		require.Equal(t, "ello, world!", w.String())
 	})
 
+	t.Run("bad count", func(t *testing.T) {
+		// "ello", ", ", "world!"
+		anyErr := errors.New("any error")
+		for _, tc := range []struct {
+			name  string
+			delta []int // added to the length of each buffer
+			err   error // returned along with the last delta
+			n     int64
+			exp   error
+		}{
+			{name: "short", delta: []int{0, -1}, n: 5, exp: io.ErrShortWrite},
+			{name: "short with error", delta: []int{0, -1}, err: anyErr, n: 5, exp: anyErr},
+			{name: "too big", delta: []int{0, 1}, n: 4, exp: iprotobuf.ErrInvalidWrite},
+			{name: "too big with error", delta: []int{0, 1}, err: anyErr, n: 4, exp: anyErr},
+			{name: "negative", delta: []int{0, -3}, n: 4, exp: iprotobuf.ErrInvalidWrite},
+			{name: "offsetting", delta: []int{1, -1, 0}, n: 0, exp: iprotobuf.ErrInvalidWrite},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls int
+				n, err := newSlice().WriteTo(writerFunc(func(p []byte) (int, error) {
+					var err error
+					if calls == len(tc.delta)-1 {
+						err = tc.err
+					}
+					n := len(p) + tc.delta[calls]
+					calls++
+					return n, err
+				}))
+				require.ErrorIs(t, err, tc.exp)
+				require.Equal(t, tc.n, n)
+			})
+		}
+	})
+
 	t.Run("TCP connection", func(t *testing.T) {
 		w, r := newTCPPipe(t)
 		bs := newSlice()
@@ -394,6 +444,24 @@ func TestBuffersSlice_WriteTo(t *testing.T) {
 		got, err := io.ReadAll(r)
 		require.NoError(t, err)
 		require.Equal(t, "ello, world!", string(got))
+	})
+
+	t.Run("custom connection/bad count", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			delta int
+			n     int64
+			exp   error
+		}{
+			{name: "short", delta: -1, n: 9, exp: io.ErrShortWrite},
+			{name: "too big", delta: 1, n: 0, exp: iprotobuf.ErrInvalidWrite},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				n, err := newSlice().WriteTo(badCountConn{delta: tc.delta})
+				require.ErrorIs(t, err, tc.exp)
+				require.Equal(t, tc.n, n)
+			})
+		}
 	})
 
 	t.Run("TCP connection/single non-empty buffer", func(t *testing.T) {
