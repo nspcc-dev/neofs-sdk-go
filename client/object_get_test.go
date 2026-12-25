@@ -98,6 +98,21 @@ type negativeWriter struct{}
 
 func (negativeWriter) Write([]byte) (int, error) { return -1, nil }
 
+// stalledTestStream blocks until ctx is done and then fails like gRPC does.
+type stalledTestStream struct {
+	ctx context.Context
+}
+
+func (x stalledTestStream) wait() error {
+	<-x.ctx.Done()
+	return status.FromContextError(x.ctx.Err()).Err()
+}
+
+func (x stalledTestStream) Recv() (*protoobject.GetResponse, error)         { return nil, x.wait() }
+func (x stalledTestStream) RecvMsg(any) error                               { return x.wait() }
+func (x stalledTestStream) SendMsg(any) error                               { return x.wait() }
+func (x stalledTestStream) CloseAndRecv() (*protoobject.PutResponse, error) { return nil, x.wait() }
+
 type recordingWriter struct {
 	chunks [][]byte
 }
@@ -2127,6 +2142,46 @@ func TestClient_ObjectGetInit(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPayloadReader_KeepTimeoutError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		read func(*PayloadReader) error
+	}{
+		{name: "Read", read: func(r *PayloadReader) error {
+			_, err := r.Read(make([]byte, 1))
+			return err
+		}},
+		{name: "WriteTo", read: func(r *PayloadReader) error {
+			_, err := r.WriteTo(io.Discard)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+
+			var statErr error
+			r := &PayloadReader{
+				ctx:               ctx,
+				cancelCtxStream:   cancel,
+				stream:            stalledTestStream{ctx: ctx},
+				singleMsgTimeout:  10 * time.Millisecond,
+				statisticCallback: func(_ time.Duration, err error) { statErr = err },
+			}
+
+			for range 2 {
+				err := tc.read(r)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.NotErrorIs(t, err, context.Canceled)
+			}
+
+			require.ErrorIs(t, r.Close(), context.DeadlineExceeded)
+			require.ErrorIs(t, statErr, context.DeadlineExceeded)
+			require.NotErrorIs(t, statErr, context.Canceled)
+		})
+	}
 }
 
 func TestPayloadReader_WriteTo_InvalidCount(t *testing.T) {

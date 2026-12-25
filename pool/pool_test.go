@@ -35,7 +35,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/status"
 )
 
 type noopNNSResolver struct{}
@@ -809,6 +811,21 @@ func TestHandleError(t *testing.T) {
 		},
 		{
 			err:           apistatus.NodeUnderMaintenance{},
+			expectedError: true,
+			countError:    true,
+		},
+		{
+			err:           fmt.Errorf("%w: %w", context.Canceled, status.Error(codes.Canceled, "canceled by caller")),
+			expectedError: true,
+			countError:    false,
+		},
+		{
+			err:           status.Error(codes.Canceled, "canceled by server"),
+			expectedError: true,
+			countError:    true,
+		},
+		{
+			err:           context.DeadlineExceeded,
 			expectedError: true,
 			countError:    true,
 		},

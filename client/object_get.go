@@ -348,6 +348,10 @@ func (x *PayloadReader) checkNothingAfterSplitInfo(recv func() error) {
 
 // recvTail receives the next chunk into x.tail or sets x.err.
 func (x *PayloadReader) recvTail() bool {
+	if x.err != nil {
+		// stream is already finished, keep the original reason
+		return false
+	}
 	chunk, ok := x.recvRawChunk(x.stream)
 	if !ok {
 		return false
