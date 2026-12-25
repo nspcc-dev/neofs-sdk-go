@@ -1528,6 +1528,26 @@ func TestNewGRPC(t *testing.T) {
 	require.Equal(t, anyStreamMsgTimeout, c.streamTimeout)
 }
 
+func TestValidUntilTime(t *testing.T) {
+	sec := time.Now().Unix() + 10
+	for _, tc := range []struct {
+		name string
+		nsec int64
+		want uint64
+	}{
+		{"whole second", 0, uint64(sec)},
+		{"one nanosecond past", 1, uint64(sec + 1)},
+		{"one nanosecond before", 999_999_999, uint64(sec + 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithDeadline(t.Context(), time.Unix(sec, tc.nsec))
+			defer cancel()
+
+			require.Equal(t, tc.want, validUntilTime(ctx, v228))
+		})
+	}
+}
+
 func TestWrapCtxErr(t *testing.T) {
 	grpcErr := status.Error(codes.Canceled, "context canceled")
 

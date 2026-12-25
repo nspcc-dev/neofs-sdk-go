@@ -530,5 +530,15 @@ func validUntilTime(ctx context.Context, v *protorefs.Version) uint64 {
 		return uint64(time.Now().Unix() + defaultDeadline)
 	}
 
-	return uint64(deadline.Unix())
+	return ceilUnixSeconds(deadline)
+}
+
+// NeoFS rejects requests at the start of the encoded second. Round up so
+// the request stays valid until the precise deadline enforced locally.
+func ceilUnixSeconds(deadline time.Time) uint64 {
+	sec := uint64(deadline.Unix())
+	if deadline.Nanosecond() != 0 {
+		sec++
+	}
+	return sec
 }

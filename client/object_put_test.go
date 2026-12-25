@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	bearertest "github.com/nspcc-dev/neofs-sdk-go/bearer/test"
@@ -336,6 +337,21 @@ func (x *testPutObjectServer) Put(stream protoobject.ObjectService_PutServer) er
 		}
 	}
 	return x.sendResponse(stream)
+}
+
+func TestDefaultObjectWriter_ValidUntilTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := DefaultObjectWriter{apiVersion: v228, singleMsgTimeout: 250 * time.Millisecond}
+		sec := uint64(time.Now().Unix())
+		require.Equal(t, sec+1, w.validUntilTime())
+
+		// The same timeout now crosses a second boundary.
+		time.Sleep(800 * time.Millisecond)
+		require.Equal(t, sec+2, w.validUntilTime())
+
+		w.apiVersion = &protorefs.Version{Major: 2, Minor: 27}
+		require.Zero(t, w.validUntilTime())
+	})
 }
 
 func TestClient_ObjectPut(t *testing.T) {
