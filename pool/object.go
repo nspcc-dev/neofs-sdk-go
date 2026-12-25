@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"fmt"
+	"io"
 
 	"github.com/nspcc-dev/neofs-sdk-go/client"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
@@ -14,12 +15,21 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 )
 
-type containerSessionParams interface {
-	GetSession() (*session.Object, error)
-	WithinSession(session.Object)
-	GetSessionV2() (*sessionv2.Token, error)
-	WithinSessionV2(sessionv2.Token)
-}
+type (
+	containerSessionParams interface {
+		GetSession() (*session.Object, error)
+		WithinSession(session.Object)
+		GetSessionV2() (*sessionv2.Token, error)
+		WithinSessionV2(sessionv2.Token)
+	}
+
+	// objectWriter passes errors of the underlying writer to handleErr. Server may
+	// respond with a failure at any moment of the stream, not only on its opening.
+	objectWriter struct {
+		client.ObjectWriter
+		handleErr func(error)
+	}
+)
 
 func (p *Pool) actualSigner(signer user.Signer) user.Signer {
 	if signer != nil {
@@ -58,9 +68,41 @@ func (p *Pool) ObjectPutInit(ctx context.Context, hdr object.Object, signer user
 	}
 
 	ow, err := c.ObjectPutInit(ctx, hdr, signer, prm)
-	p.checkSessionTokenErr(err, c.addr, c.nodeSession)
+	if err != nil {
+		p.checkSessionTokenErr(err, c.nodeSession, &prm)
+		return nil, err
+	}
 
-	return ow, err
+	return &objectWriter{
+		ObjectWriter: ow,
+		handleErr: func(err error) {
+			p.checkSessionTokenErr(err, c.nodeSession, &prm)
+		},
+	}, nil
+}
+
+func (x *objectWriter) Write(p []byte) (int, error) {
+	n, err := x.ObjectWriter.Write(p)
+	if err != nil {
+		x.handleErr(err)
+	}
+	return n, err
+}
+
+func (x *objectWriter) ReadFrom(r io.Reader) (int64, error) {
+	n, err := x.ObjectWriter.ReadFrom(r)
+	if err != nil {
+		x.handleErr(err)
+	}
+	return n, err
+}
+
+func (x *objectWriter) Close() error {
+	err := x.ObjectWriter.Close()
+	if err != nil {
+		x.handleErr(err)
+	}
+	return err
 }
 
 // ObjectGetInit initiates reading an object through a remote server using NeoFS API protocol.
@@ -117,7 +159,7 @@ func (p *Pool) ObjectDelete(ctx context.Context, containerID cid.ID, objectID oi
 	}
 
 	id, err := c.ObjectDelete(ctx, containerID, objectID, signer, prm)
-	p.checkSessionTokenErr(err, c.addr, c.nodeSession)
+	p.checkSessionTokenErr(err, c.nodeSession, &prm)
 
 	return id, err
 }

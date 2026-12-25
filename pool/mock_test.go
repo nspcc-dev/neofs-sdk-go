@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neofs-sdk-go/accounting"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
@@ -271,10 +272,13 @@ func (m *mockClient) GetNodeSession(neofscrypto.PublicKey) *session.Object {
 	return nil
 }
 
+func (m *mockClient) DeleteNodeSession(uuid.UUID) {
+}
+
 func (m *mockClient) ResetSessions() {
 }
 
-func (m *mockClient) Close() error { panic("unimplemented") }
+func (m *mockClient) Close() error { return nil }
 
 func (m *mockClient) address() string {
 	return m.addr

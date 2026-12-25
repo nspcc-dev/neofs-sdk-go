@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func TestSessionCache_GetUnmodifiedToken(t *testing.T) {
 		require.False(t, tok.VerifySignature(), extra)
 	}
 
-	cache, err := newCache(defaultSessionCacheSize)
+	cache, err := newCache(defaultSessionCacheSize, new(atomic.Uint64))
 	require.NoError(t, err)
 
 	cache.Put(key, target2)
@@ -51,4 +52,15 @@ func TestSessionCache_GetUnmodifiedToken(t *testing.T) {
 	valueV2, ok = cache.GetV2(key)
 	require.True(t, ok)
 	check(t, valueV2, "after sign v2")
+}
+
+func TestSessionCacheUpdateEpoch(t *testing.T) {
+	c, err := newCache(1, new(atomic.Uint64))
+	require.NoError(t, err)
+
+	c.updateEpoch(10)
+	c.updateEpoch(5)
+	require.EqualValues(t, 10, c.epoch.Load())
+	c.updateEpoch(11)
+	require.EqualValues(t, 11, c.epoch.Load())
 }

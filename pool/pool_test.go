@@ -126,7 +126,7 @@ func TestBuildPoolOneNodeFailed(t *testing.T) {
 	require.NoError(t, err)
 	err = clientPool.Dial(context.Background())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = clientPool.Close })
+	t.Cleanup(func() { _ = clientPool.Close() })
 
 	condition := func() bool {
 		cp, err := clientPool.connection()
@@ -223,7 +223,7 @@ func TestOneNode(t *testing.T) {
 	require.NoError(t, err)
 	err = pool.Dial(context.Background())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	cp, err := pool.connection()
 	require.NoError(t, err)
@@ -253,7 +253,7 @@ func TestTwoNodes(t *testing.T) {
 	require.NoError(t, err)
 	err = pool.Dial(context.Background())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	cp, err := pool.connection()
 	require.NoError(t, err)
@@ -300,7 +300,7 @@ func TestOneOfTwoFailed(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	time.Sleep(2 * time.Second)
 
@@ -333,7 +333,7 @@ func TestTwoFailed(t *testing.T) {
 	err = pool.Dial(context.Background())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	time.Sleep(2 * time.Second)
 
@@ -366,7 +366,7 @@ func TestSessionCache(t *testing.T) {
 	require.NoError(t, err)
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	cp, err := pool.connection()
 	require.NoError(t, err)
@@ -460,7 +460,7 @@ func TestPriority(t *testing.T) {
 	require.NoError(t, err)
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	firstNode := func() bool {
 		cp, err := pool.connection()
@@ -532,7 +532,7 @@ func TestSessionTokenOwner(t *testing.T) {
 	require.NoError(t, err)
 	err = p.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = p.Close })
+	t.Cleanup(func() { _ = p.Close() })
 
 	cp, err := p.connection()
 	require.NoError(t, err)
@@ -582,7 +582,7 @@ func TestSessionTokenV2(t *testing.T) {
 
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	cp, err := pool.connection()
 	require.NoError(t, err)
@@ -698,7 +698,7 @@ func TestSessionTokenV2DisableDelegation(t *testing.T) {
 
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	containerID := cidtest.ID()
 	testObject := objecttest.Object()
@@ -864,7 +864,7 @@ func TestSwitchAfterErrorThreshold(t *testing.T) {
 	require.NoError(t, err)
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	for range errorThreshold {
 		conn, err := pool.connection()
@@ -999,7 +999,7 @@ func TestSessionTokenV2Delegation(t *testing.T) {
 
 	err = pool.Dial(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.Close })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	containerID := cidtest.ID()
 	hdr := objecttest.Object()

@@ -1,10 +1,12 @@
 package pool
 
 import (
+	"bytes"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/nspcc-dev/neofs-sdk-go/session"
 	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
@@ -15,8 +17,8 @@ const (
 )
 
 type sessionCache struct {
-	cache        *lru.Cache[string, *cacheValue]
-	currentEpoch uint64
+	cache *lru.Cache[string, *cacheValue]
+	epoch *atomic.Uint64
 }
 
 type cacheValue struct {
@@ -25,13 +27,13 @@ type cacheValue struct {
 	version int
 }
 
-func newCache(cacheSize int) (*sessionCache, error) {
+func newCache(cacheSize int, epoch *atomic.Uint64) (*sessionCache, error) {
 	cache, err := lru.New[string, *cacheValue](cacheSize)
 	if err != nil {
 		return nil, err
 	}
 
-	return &sessionCache{cache: cache}, nil
+	return &sessionCache{cache: cache, epoch: epoch}, nil
 }
 
 // Get returns a copy of the session token from the cache without signature
@@ -43,7 +45,7 @@ func (c *sessionCache) Get(key string) (session.Object, bool) {
 		return session.Object{}, false
 	}
 
-	if value.token.ExpiredAt(atomic.LoadUint64(&c.currentEpoch) + 1) {
+	if value.token.ExpiredAt(c.epoch.Load() + 1) {
 		c.cache.Remove(key)
 		return session.Object{}, false
 	}
@@ -90,6 +92,40 @@ func (c *sessionCache) DeleteByPrefix(prefix string) {
 	for _, key := range c.cache.Keys() {
 		if strings.HasPrefix(key, prefix) {
 			c.cache.Remove(key)
+		}
+	}
+}
+
+// DeleteV1 removes all V1 tokens of the session with given ID.
+func (c *sessionCache) DeleteV1(id uuid.UUID) {
+	c.deleteFunc(func(v *cacheValue) bool {
+		return v.version == 1 && v.token.ID() == id
+	})
+}
+
+// DeleteV2 removes given V2 token.
+func (c *sessionCache) DeleteV2(token sessionv2.Token) {
+	b := token.Marshal()
+	c.deleteFunc(func(v *cacheValue) bool {
+		return v.version == 2 && bytes.Equal(v.tokenV2.Marshal(), b)
+	})
+}
+
+func (c *sessionCache) deleteFunc(del func(*cacheValue) bool) {
+	for _, key := range c.cache.Keys() {
+		if value, ok := c.cache.Peek(key); ok && del(value) {
+			c.cache.Remove(key)
+		}
+	}
+}
+
+// updateEpoch raises the latest known epoch to the given one. Lower values are
+// ignored: nodes of the pool may lag behind each other.
+func (c *sessionCache) updateEpoch(epoch uint64) {
+	for {
+		cur := c.epoch.Load()
+		if epoch <= cur || c.epoch.CompareAndSwap(cur, epoch) {
+			return
 		}
 	}
 }
