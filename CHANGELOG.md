@@ -16,6 +16,8 @@ Bugs fixed:
  * Pool health check returning nodes under maintenance to rotation (#945)
  * Pool returning ErrUnhealthy while there is a healthy node of the same priority (#944)
  * Pool read operations failing instead of switching to another node when the selected one is unavailable (#915)
+ * `PayloadReader` providing more bytes than the payload length (#955)
+ * Pool counting operations canceled by the caller as node errors (#955)
 
 ## [1.0.0-rc.25] - 2026-12-03
 

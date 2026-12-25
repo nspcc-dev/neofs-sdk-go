@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -46,6 +48,18 @@ func (x *nFailedSigner) Sign(data []byte) ([]byte, error) {
 		return x.Signer.Sign(data)
 	}
 	return nil, errors.New("test signer forcefully fails")
+}
+
+// cancelingSigner calls cancel on signing and lets gRPC handle it.
+type cancelingSigner struct {
+	user.Signer
+	cancel context.CancelFunc
+}
+
+func (x cancelingSigner) Sign(data []byte) ([]byte, error) {
+	x.cancel()
+	time.Sleep(50 * time.Millisecond)
+	return x.Signer.Sign(data)
 }
 
 type testPutObjectServer struct {
@@ -636,6 +650,17 @@ func TestClient_ObjectPut(t *testing.T) {
 			return err
 		})
 	})
+	t.Run("context canceled before heading request", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		// heading is signed after the stream is opened
+		signer := cancelingSigner{Signer: anyValidSigner, cancel: cancel}
+
+		_, err := newTestObjectClient(t, newPutObjectServer()).ObjectPutInit(ctx, anyValidHdr, signer, anyValidOpts)
+		require.ErrorContains(t, err, "header write")
+		require.ErrorIs(t, err, context.Canceled)
+	})
 	t.Run("sign request failure", func(t *testing.T) {
 		t.Run("heading", func(t *testing.T) {
 			_, err := newClient(t).ObjectPutInit(ctx, anyValidHdr, usertest.FailSigner(anyValidSigner), anyValidOpts)
@@ -1110,6 +1135,48 @@ func TestDefaultObjectWriter_ReadFrom(t *testing.T) {
 		require.Equal(t, 1, r.reads)
 		require.NoError(t, w.Close())
 	})
+}
+
+func TestDefaultObjectWriter_KeepTimeoutError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		write func(*DefaultObjectWriter) error
+	}{
+		{name: "Write", write: func(w *DefaultObjectWriter) error {
+			_, err := w.Write([]byte("Hello, world!"))
+			return err
+		}},
+		{name: "ReadFrom", write: func(w *DefaultObjectWriter) error {
+			_, err := w.ReadFrom(strings.NewReader("Hello, world!"))
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+
+			var statErr error
+			w := &DefaultObjectWriter{
+				ctx:               ctx,
+				cancelCtxStream:   cancel,
+				stream:            stalledTestStream{ctx: ctx},
+				singleMsgTimeout:  10 * time.Millisecond,
+				streamID:          1,
+				bufferPool:        &sync.Pool{New: func() any { return new([]byte) }},
+				statisticCallback: func(_ time.Duration, err error) { statErr = err },
+			}
+
+			for range 2 {
+				err := tc.write(w)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.NotErrorIs(t, err, context.Canceled)
+			}
+
+			require.ErrorIs(t, w.Close(), context.DeadlineExceeded)
+			require.ErrorIs(t, statErr, context.DeadlineExceeded)
+			require.NotErrorIs(t, statErr, context.Canceled)
+		})
+	}
 }
 
 // dataErrOnceReader returns data along with err on the first read and io.EOF

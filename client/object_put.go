@@ -320,6 +320,10 @@ func (x *DefaultObjectWriter) Write(chunk []byte) (n int, err error) {
 		// server has already finished the stream, nothing to send
 		return len(chunk), x.err
 	}
+	if x.err != nil {
+		// stream is already broken, keep the original reason
+		return 0, x.err
+	}
 
 	var (
 		writtenBytes int
@@ -478,6 +482,10 @@ func (x *DefaultObjectWriter) ReadFrom(r io.Reader) (int64, error) {
 
 	if x.streamClosed {
 		return x.discard(r, readBytes)
+	}
+	if x.err != nil {
+		// stream is already broken, keep the original reason
+		return 0, x.err
 	}
 
 	for {
@@ -774,7 +782,10 @@ func (c *Client) ObjectPutInit(ctx context.Context, hdr object.Object, signer us
 	w.opts = prm
 	w.payloadSizeFromHeader = hdr.PayloadSize()
 	if err = w.writeHeader(hdr); err != nil {
-		_ = w.Close()
+		// io.EOF only means that the stream is finished, Close returns the reason
+		if closeErr := w.Close(); closeErr != nil {
+			err = closeErr
+		}
 		err = fmt.Errorf("header write: %w", err)
 		return nil, err
 	}

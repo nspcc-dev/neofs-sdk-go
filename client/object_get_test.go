@@ -21,6 +21,7 @@ import (
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
+	grpcprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
@@ -79,6 +80,38 @@ func (shortWriter) Write(p []byte) (int, error) {
 	}
 	return len(p) - 1, nil
 }
+
+// longWriter returns more bytes than it was given.
+type longWriter struct {
+	calls int
+}
+
+func (x *longWriter) Write(p []byte) (int, error) {
+	x.calls++
+	if x.calls > 10 {
+		return 0, errors.New("too many calls")
+	}
+	return len(p) + 1, nil
+}
+
+type negativeWriter struct{}
+
+func (negativeWriter) Write([]byte) (int, error) { return -1, nil }
+
+// stalledTestStream blocks until ctx is done and then fails like gRPC does.
+type stalledTestStream struct {
+	ctx context.Context
+}
+
+func (x stalledTestStream) wait() error {
+	<-x.ctx.Done()
+	return status.FromContextError(x.ctx.Err()).Err()
+}
+
+func (x stalledTestStream) Recv() (*protoobject.GetResponse, error)         { return nil, x.wait() }
+func (x stalledTestStream) RecvMsg(any) error                               { return x.wait() }
+func (x stalledTestStream) SendMsg(any) error                               { return x.wait() }
+func (x stalledTestStream) CloseAndRecv() (*protoobject.PutResponse, error) { return nil, x.wait() }
 
 type recordingWriter struct {
 	chunks [][]byte
@@ -1720,7 +1753,40 @@ func TestClient_ObjectGetInit(t *testing.T) {
 
 			buf := make([]byte, len(chunk))
 			n, err := r.Read(buf)
+			require.Equal(t, len(chunk)-1, n)
+			require.EqualError(t, err, "payload size overflow")
+			require.Equal(t, chunk[:len(chunk)-1], buf[:n])
+			require.Zero(t, buf[n])
+
+			// the error is not lost on the next call
+			n, err = r.Read(buf)
+			require.Zero(t, n)
+			require.EqualError(t, err, "payload size overflow")
+
+			require.NoError(t, r.Close())
+		})
+		t.Run("payload size overflow after exact read", func(t *testing.T) {
+			srv := newTestGetObjectServer()
+			c := newTestObjectClient(t, srv)
+
+			chunk := []byte("Hello, world!")
+			hb := setPayloadLengthInHeadingGetResponse(validFullHeadingObjectGetResponseBody, uint64(len(chunk)))
+			cb := setChunkInGetResponse(validFullChunkObjectGetResponseBody, chunk)
+
+			srv.respondWithBody(0, hb)
+			srv.respondWithBody(1, cb)
+			srv.respondWithBody(2, cb)
+			_, r, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, anyValidOpts)
+			require.NoError(t, err)
+
+			buf := make([]byte, len(chunk))
+			n, err := r.Read(buf)
+			require.NoError(t, err)
 			require.Equal(t, len(chunk), n)
+			require.Equal(t, chunk, buf)
+
+			n, err = r.Read(buf)
+			require.Zero(t, n)
 			require.EqualError(t, err, "payload size overflow")
 		})
 		t.Run("payload size overflow has priority over next message error", func(t *testing.T) {
@@ -1739,7 +1805,7 @@ func TestClient_ObjectGetInit(t *testing.T) {
 
 			buf := make([]byte, len(chunk)+1)
 			n, err := r.Read(buf)
-			require.Equal(t, len(chunk), n)
+			require.Equal(t, len(chunk)-1, n)
 			require.EqualError(t, err, "payload size overflow")
 		})
 	})
@@ -1827,8 +1893,62 @@ func TestClient_ObjectGetInit(t *testing.T) {
 			_, r, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, anyValidOpts)
 			require.NoError(t, err)
 
-			_, err = r.WriteTo(io.Discard)
+			var dst bytes.Buffer
+			n, err := r.WriteTo(&dst)
 			require.EqualError(t, err, "payload size overflow")
+			require.EqualValues(t, len(chunk)-1, n)
+			require.Equal(t, chunk[:len(chunk)-1], dst.Bytes())
+
+			// the error is not lost on the next call
+			n, err = r.WriteTo(&dst)
+			require.EqualError(t, err, "payload size overflow")
+			require.Zero(t, n)
+			require.Equal(t, chunk[:len(chunk)-1], dst.Bytes())
+
+			require.NoError(t, r.Close())
+		})
+		t.Run("payload size overflow by next chunk", func(t *testing.T) {
+			srv := newTestGetObjectServer()
+			c := newTestObjectClient(t, srv)
+
+			chunk := []byte("Hello, world!")
+			hb := setPayloadLengthInHeadingGetResponse(validFullHeadingObjectGetResponseBody, uint64(len(chunk)))
+			cb := setChunkInGetResponse(validFullChunkObjectGetResponseBody, chunk)
+
+			srv.respondWithBody(0, hb)
+			srv.respondWithBody(1, cb)
+			srv.respondWithBody(2, cb)
+			_, r, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, anyValidOpts)
+			require.NoError(t, err)
+
+			var dst bytes.Buffer
+			n, err := r.WriteTo(&dst)
+			require.EqualError(t, err, "payload size overflow")
+			require.EqualValues(t, len(chunk), n)
+			require.Equal(t, chunk, dst.Bytes())
+		})
+		t.Run("payload size overflow of tail", func(t *testing.T) {
+			srv := newTestGetObjectServer()
+			c := newTestObjectClient(t, srv)
+
+			chunk := []byte("Hello, world!")
+			hb := setPayloadLengthInHeadingGetResponse(validFullHeadingObjectGetResponseBody, uint64(len(chunk)-1))
+			cb := setChunkInGetResponse(validFullChunkObjectGetResponseBody, chunk)
+
+			srv.respondWithBody(0, hb)
+			srv.respondWithBody(1, cb)
+			_, r, err := c.ObjectGetInit(ctx, anyCID, anyOID, anyValidSigner, anyValidOpts)
+			require.NoError(t, err)
+
+			var head [5]byte
+			_, err = io.ReadFull(r, head[:])
+			require.NoError(t, err)
+
+			var dst bytes.Buffer
+			n, err := r.WriteTo(&dst)
+			require.EqualError(t, err, "payload size overflow")
+			require.EqualValues(t, len(chunk)-1-len(head), n)
+			require.Equal(t, chunk[len(head):len(chunk)-1], dst.Bytes())
 		})
 	})
 	t.Run("exec statistics", func(t *testing.T) {
@@ -2022,6 +2142,135 @@ func TestClient_ObjectGetInit(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPayloadReader_KeepTimeoutError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		read func(*PayloadReader) error
+	}{
+		{name: "Read", read: func(r *PayloadReader) error {
+			_, err := r.Read(make([]byte, 1))
+			return err
+		}},
+		{name: "WriteTo", read: func(r *PayloadReader) error {
+			_, err := r.WriteTo(io.Discard)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+
+			var statErr error
+			r := &PayloadReader{
+				ctx:               ctx,
+				cancelCtxStream:   cancel,
+				stream:            stalledTestStream{ctx: ctx},
+				singleMsgTimeout:  10 * time.Millisecond,
+				statisticCallback: func(_ time.Duration, err error) { statErr = err },
+			}
+
+			for range 2 {
+				err := tc.read(r)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.NotErrorIs(t, err, context.Canceled)
+			}
+
+			require.ErrorIs(t, r.Close(), context.DeadlineExceeded)
+			require.ErrorIs(t, statErr, context.DeadlineExceeded)
+			require.NotErrorIs(t, statErr, context.Canceled)
+		})
+	}
+}
+
+func TestPayloadReader_WriteTo_InvalidCount(t *testing.T) {
+	payload := []byte("Hello, world!")
+	msg, err := proto.Marshal(&protoobject.GetResponse{
+		Body: &protoobject.GetResponse_Body{
+			ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: payload},
+		},
+	})
+	require.NoError(t, err)
+
+	for _, enforceLen := range []bool{false, true} {
+		for _, tc := range []struct {
+			name string
+			w    io.Writer
+		}{
+			{name: "too big", w: new(longWriter)},
+			{name: "negative", w: negativeWriter{}},
+		} {
+			t.Run(fmt.Sprintf("%s/known length=%t", tc.name, enforceLen), func(t *testing.T) {
+				r := &PayloadReader{
+					stream:              &rawPayloadTestStream{messages: []mem.BufferSlice{{mem.SliceBuffer(msg)}}},
+					payloadOnly:         !enforceLen,
+					enforcePayloadLen:   enforceLen,
+					remainingPayloadLen: len(payload),
+					cancelCtxStream:     func() {},
+					singleMsgTimeout:    time.Second,
+				}
+
+				n, err := r.WriteTo(tc.w)
+				require.ErrorIs(t, err, grpcprotobuf.ErrInvalidWrite)
+				require.Zero(t, n)
+
+				// nothing is counted as written
+				var dst bytes.Buffer
+				n, err = r.WriteTo(&dst)
+				require.NoError(t, err)
+				require.EqualValues(t, len(payload), n)
+				require.Equal(t, payload, dst.Bytes())
+			})
+		}
+	}
+}
+
+// shortOnceWriter writes one byte less than given on the first call only.
+type shortOnceWriter struct {
+	bytes.Buffer
+	done bool
+}
+
+func (x *shortOnceWriter) Write(p []byte) (int, error) {
+	if !x.done {
+		x.done = true
+		p = p[:len(p)-1]
+	}
+	return x.Buffer.Write(p)
+}
+
+func TestPayloadReader_WriteTo_ShortWriteOfMultiBufferChunk(t *testing.T) {
+	payload := []byte("Hello, world!")
+	msg, err := proto.Marshal(&protoobject.GetResponse{
+		Body: &protoobject.GetResponse_Body{
+			ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: payload},
+		},
+	})
+	require.NoError(t, err)
+
+	// split the payload itself
+	off := len(msg) - len(payload) + 5
+	r := &PayloadReader{
+		stream: &rawPayloadTestStream{messages: []mem.BufferSlice{{
+			mem.SliceBuffer(msg[:off]), mem.SliceBuffer(msg[off:]),
+		}}},
+		enforcePayloadLen:   true,
+		remainingPayloadLen: len(payload),
+		cancelCtxStream:     func() {},
+		singleMsgTimeout:    time.Second,
+	}
+
+	var w shortOnceWriter
+	n, err := r.WriteTo(&w)
+	require.ErrorIs(t, err, io.ErrShortWrite)
+	require.EqualValues(t, 4, n)
+
+	// no bytes are lost or duplicated on retry
+	n, err = r.WriteTo(&w)
+	require.NoError(t, err)
+	require.EqualValues(t, len(payload)-4, n)
+	require.Equal(t, payload, w.Bytes())
 }
 
 func TestResolvedRangeLength(t *testing.T) {

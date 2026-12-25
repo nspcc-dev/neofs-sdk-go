@@ -1,6 +1,7 @@
 package protobuf
 
 import (
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -9,6 +10,10 @@ import (
 
 	"google.golang.org/grpc/mem"
 )
+
+// ErrInvalidWrite is returned when [io.Writer] violates its contract by
+// returning a count which is negative or exceeds the data length.
+var ErrInvalidWrite = errors.New("writer returned invalid count from Write")
 
 // MemBuffer is a buffer for some protobuf message. MemBuffer must be
 // initialized using [MemBufferPool].
@@ -208,19 +213,47 @@ type syscallConn interface {
 // WriteTo implements [io.WriterTo] by writing all data in x into w. If w is a
 // system socket connection, all the buffers are written via [net.Buffers], i.e.
 // with vectored writes if the connection supports them.
+//
+// If w writes a buffer partially without an error, WriteTo stops and returns
+// [io.ErrShortWrite]. If w returns an invalid count, WriteTo stops and returns
+// an error, [ErrInvalidWrite] by default, and the buffer is not counted. For
+// system socket connections, only the total count is checked.
 func (x BuffersSlice) WriteTo(w io.Writer) (int64, error) {
 	if _, ok := w.(syscallConn); ok && len(x.buffers) > 1 {
 		if count := x.Count(); count > 1 {
 			bufs := make(net.Buffers, count)
 			x.CopyBuffers(bufs)
-			return bufs.WriteTo(w)
+			ln := int64(x.Len())
+			// if w does not support vectored writes, net.Buffers calls Write for
+			// each buffer and does not check the counts
+			n, err := bufs.WriteTo(w)
+			if n < 0 || n > ln {
+				if err == nil {
+					err = ErrInvalidWrite
+				}
+				return 0, err
+			}
+			if err == nil && n < ln {
+				err = io.ErrShortWrite
+			}
+			return n, err
 		}
 	}
 
 	var n int64
 	for _, b := range x.buffersSeq2 {
 		n2, err := w.Write(b)
+		if n2 < 0 || n2 > len(b) {
+			// same as io.Copy
+			if err == nil {
+				err = ErrInvalidWrite
+			}
+			return n, err
+		}
 		n += int64(n2)
+		if err == nil && n2 < len(b) {
+			err = io.ErrShortWrite
+		}
 		if err != nil {
 			return n, err
 		}

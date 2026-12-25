@@ -408,6 +408,11 @@ func isHealthCountedError(err error) bool {
 		return false
 	}
 
+	// canceled by the caller, not by the server
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+
 	// count only this API errors
 	if errors.Is(err, apistatus.ErrServerInternal) ||
 		errors.Is(err, apistatus.ErrWrongMagicNumber) ||
