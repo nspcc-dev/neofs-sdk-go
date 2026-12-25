@@ -214,9 +214,13 @@ type PayloadReader struct {
 	ecPartPrm
 }
 
+var errPayloadSizeOverflow = errors.New("payload size overflow")
+
 type rawPayloadChunk struct {
 	payload grpcprotobuf.BuffersSlice
-	buffers mem.BufferSlice
+	// length of the payload: payload.Len() walks all the buffers on each call
+	payloadLen int
+	buffers    mem.BufferSlice
 }
 
 func (x rawPayloadChunk) free() {
@@ -342,53 +346,39 @@ func (x *PayloadReader) checkNothingAfterSplitInfo(recv func() error) {
 	x.err = errors.New("unexpected message after split info response")
 }
 
-func (x *PayloadReader) readChunk(buf []byte) (int, bool) {
-	var read int
+// recvTail receives the next chunk into x.tail or sets x.err.
+func (x *PayloadReader) recvTail() bool {
+	chunk, ok := x.recvRawChunk(x.stream)
+	if !ok {
+		return false
+	}
+	if x.verifyChecksums {
+		_, _ = chunk.payload.WriteTo(x.payloadHashGot)
+	}
+	x.tail = chunk
+	return true
+}
 
-	// read remaining tail
-	if tailLen := x.tail.payload.Len(); tailLen > 0 {
-		read = min(len(buf), tailLen)
-
-		next, _ := x.tail.payload.MoveNext(read)
-		next.CopyTo(buf)
-
-		if read == tailLen {
-			x.tail.free()
-			x.tail = rawPayloadChunk{}
-		}
+// skipTail drops first n bytes of x.tail and frees it when empty.
+func (x *PayloadReader) skipTail(n int) {
+	if x.enforcePayloadLen {
+		x.remainingPayloadLen -= n
 	}
 
-	if len(buf) == read {
-		return read, true
+	_, _ = x.tail.payload.MoveNext(n)
+	x.tail.payloadLen -= n
+	if x.tail.payloadLen == 0 {
+		x.tail.free()
+		x.tail = rawPayloadChunk{}
 	}
+}
 
-	for {
-		chunk, ok := x.recvRawChunk(x.stream)
-		if !ok {
-			return read, false
-		}
-		chunkLen := chunk.payload.Len()
-
-		if x.verifyChecksums {
-			_, _ = chunk.payload.WriteTo(x.payloadHashGot)
-		}
-
-		n := min(len(buf)-read, chunkLen)
-		sub, _ := chunk.payload.MoveNext(n)
-		sub.CopyTo(buf[read:])
-		read += n
-
-		if n == chunkLen {
-			chunk.free()
-		} else {
-			// retain the remainder without copying
-			x.tail = chunk
-		}
-
-		if read == len(buf) {
-			return read, true
-		}
+// limitPayload limits ln by the remaining payload length, if known.
+func (x *PayloadReader) limitPayload(ln int) int {
+	if !x.enforcePayloadLen {
+		return ln
 	}
+	return min(ln, max(x.remainingPayloadLen, 0))
 }
 
 func (x *PayloadReader) close(ignoreEOF bool) error {
@@ -411,18 +401,6 @@ func (x *PayloadReader) close(ignoreEOF bool) error {
 	return x.err
 }
 
-func (x *PayloadReader) consumePayload(n int) error {
-	if !x.enforcePayloadLen {
-		return nil
-	}
-
-	x.remainingPayloadLen -= n
-	if x.remainingPayloadLen < 0 {
-		return errors.New("payload size overflow")
-	}
-	return nil
-}
-
 // Close ends reading the object payload. Must be called after using the
 // PayloadReader.
 func (x *PayloadReader) Close() error {
@@ -437,28 +415,31 @@ func (x *PayloadReader) Close() error {
 }
 
 // Read implements [io.Reader] of the object payload.
+//
+// If the server sends more than the payload length, Read fails without
+// returning the excess.
 func (x *PayloadReader) Read(p []byte) (int, error) {
-	n, ok := x.readChunk(p)
-	consumeErr := x.consumePayload(n)
+	var read int
 
-	if !ok {
-		err := x.close(false)
-
-		if consumeErr != nil {
-			return n, consumeErr
-		}
-		if err != nil {
-			return n, err
+	for read < len(p) {
+		if x.tail.payloadLen == 0 && !x.recvTail() {
+			return read, x.close(false)
 		}
 
-		return n, x.err
+		tailLen := x.tail.payloadLen
+		n := x.limitPayload(min(len(p)-read, tailLen))
+		if n == 0 && tailLen > 0 {
+			return read, errPayloadSizeOverflow
+		}
+
+		payload := x.tail.payload
+		payload, _ = payload.MoveNext(n)
+		payload.CopyTo(p[read:])
+		read += n
+		x.skipTail(n)
 	}
 
-	if consumeErr != nil {
-		return n, consumeErr
-	}
-
-	return n, nil
+	return read, nil
 }
 
 func unmarshalRaw(src grpcprotobuf.BuffersSlice, dst gproto.Message) error {
@@ -632,75 +613,55 @@ func (x *PayloadReader) recvRawChunk(rawStream getObjectResponseStream) (rawPayl
 	}
 	x.chunkReceived = true
 
-	return rawPayloadChunk{payload: payload, buffers: buffers}, true
+	return rawPayloadChunk{payload: payload, payloadLen: payload.Len(), buffers: buffers}, true
 }
 
 // WriteTo writes the remaining object payload to w.
 // It implements [io.WriterTo] and streams chunks without an intermediate read buffer.
+//
+// If the server sends more than the payload length, WriteTo fails without
+// writing the excess.
 func (x *PayloadReader) WriteTo(w io.Writer) (int64, error) {
 	var written int64
 
 	for {
-		if tailLen := x.tail.payload.Len(); tailLen > 0 {
-			n, err := x.tail.payload.WriteTo(w)
-			written += n
-			_, _ = x.tail.payload.MoveNext(int(n))
-			if x.tail.payload.Len() == 0 {
-				x.tail.free()
-				x.tail = rawPayloadChunk{}
-			}
-
-			if consumeErr := x.consumePayload(int(n)); consumeErr != nil {
-				return written, consumeErr
-			}
-
-			// Write must return a non-nil error if it returns n < len(p),
-			// but handle contract violations defensively
-			if err == nil && n < int64(tailLen) {
-				err = io.ErrShortWrite
-			}
-			if err != nil {
-				return written, err
-			}
-
-			continue
-		}
-
-		chunk, ok := x.recvRawChunk(x.stream)
-		if !ok {
+		if x.tail.payloadLen == 0 && !x.recvTail() {
 			err := x.close(false)
 			if errors.Is(err, io.EOF) {
 				return written, nil
 			}
 			return written, err
 		}
-		if x.verifyChecksums {
-			_, _ = chunk.payload.WriteTo(x.payloadHashGot)
-		}
 
-		payloadLen := chunk.payload.Len()
-		n, err := chunk.payload.WriteTo(w)
+		n, err := x.writeTail(w)
 		written += n
-		// Write must return a non-nil error if it returns n < len(p),
-		// but handle contract violations defensively
-		if n < int64(payloadLen) {
-			// retain the remainder without copying
-			_, _ = chunk.payload.MoveNext(int(n))
-			x.tail = chunk
-			if err == nil {
-				err = io.ErrShortWrite
-			}
-		} else {
-			chunk.free()
-		}
-
-		if consumeErr := x.consumePayload(int(n)); consumeErr != nil {
-			return written, consumeErr
-		}
 		if err != nil {
 			return written, err
 		}
 	}
+}
+
+// writeTail writes x.tail to w up to the payload length and retains the rest.
+func (x *PayloadReader) writeTail(w io.Writer) (int64, error) {
+	payload := x.tail.payload
+	tailLen := x.tail.payloadLen
+
+	payloadLen := x.limitPayload(tailLen)
+	if payloadLen < tailLen {
+		payload, _ = payload.MoveNext(payloadLen)
+	}
+
+	var n int64
+	var err error
+	if payloadLen > 0 {
+		n, err = payload.WriteTo(w)
+	}
+	x.skipTail(int(n))
+
+	if err == nil && payloadLen < tailLen {
+		err = errPayloadSizeOverflow
+	}
+	return n, err
 }
 
 // ObjectGetInit initiates reading an object through a remote server using NeoFS API protocol.
