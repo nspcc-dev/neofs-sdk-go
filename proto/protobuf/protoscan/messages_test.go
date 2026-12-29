@@ -3,17 +3,24 @@ package protoscan_test
 import (
 	"crypto/sha256"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
+	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
+	"github.com/nspcc-dev/neofs-sdk-go/internal/testutil"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf/protoscan"
+	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
+	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/mem"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestObject(t *testing.T) {
@@ -207,4 +214,172 @@ func BenchmarkObject(b *testing.B) {
 			require.True(b, ordered)
 		}
 	})
+}
+
+func TestObjectPutRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body *protoobject.PutRequest_Body
+	}{
+		{
+			name: "init",
+			body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_Init_{
+					Init: &protoobject.PutRequest_Body_Init{
+						ObjectId:  oidtest.ID().ProtoMessage(),
+						Signature: newTestSignatureMessage(),
+						Header: &protoobject.Header{
+							Version:         newTestVersionMessage(),
+							ContainerId:     cidtest.ID().ProtoMessage(),
+							OwnerId:         usertest.ID().ProtoMessage(),
+							CreationEpoch:   rand.Uint64(),
+							PayloadLength:   rand.Uint64(),
+							PayloadHash:     newTestChecksumMessage(),
+							ObjectType:      protoobject.ObjectType(rand.Int32()),
+							HomomorphicHash: newTestChecksumMessage(),
+							SessionToken:    newTestSessionV1TokenMessage(),
+							Attributes: []*protoobject.Header_Attribute{
+								{Key: "12", Value: "34"},
+								{Key: "56", Value: "78"},
+							},
+							Split: &protoobject.Header_Split{
+								Parent:          oidtest.ID().ProtoMessage(),
+								Previous:        oidtest.ID().ProtoMessage(),
+								ParentSignature: newTestSignatureMessage(),
+								ParentHeader: &protoobject.Header{
+									Version:         newTestVersionMessage(),
+									ContainerId:     cidtest.ID().ProtoMessage(),
+									OwnerId:         usertest.ID().ProtoMessage(),
+									CreationEpoch:   rand.Uint64(),
+									PayloadLength:   rand.Uint64(),
+									PayloadHash:     newTestChecksumMessage(),
+									ObjectType:      protoobject.ObjectType(rand.Int32()),
+									HomomorphicHash: newTestChecksumMessage(),
+									SessionToken:    newTestSessionV1TokenMessage(),
+									Attributes: []*protoobject.Header_Attribute{
+										{Key: "12", Value: "34"},
+										{Key: "56", Value: "78"},
+									},
+									Split: &protoobject.Header_Split{
+										Parent:          oidtest.ID().ProtoMessage(),
+										Previous:        oidtest.ID().ProtoMessage(),
+										ParentSignature: newTestSignatureMessage(),
+										Children: []*protorefs.ObjectID{
+											oidtest.ID().ProtoMessage(),
+											oidtest.ID().ProtoMessage(),
+										},
+										SplitId: newTestUUIDV4(),
+										First:   &protorefs.ObjectID{Value: testutil.RandByteSlice(32)},
+									},
+									SessionTokenV2: newTestComplexSessionToken(t).ProtoMessage(),
+									ExpirationTime: new(rand.Uint64()),
+									EcPartInfo:     &protoobject.Header_ECPartInfo{RuleIndex: rand.Uint32(), PartIndex: rand.Uint32()},
+									EcPartHashes: [][]byte{
+										testutil.RandByteSlice(32),
+										testutil.RandByteSlice(32),
+									},
+								},
+								Children: []*protorefs.ObjectID{
+									{Value: testutil.RandByteSlice(32)},
+									{Value: testutil.RandByteSlice(32)},
+								},
+								SplitId: newTestUUIDV4(),
+								First:   oidtest.ID().ProtoMessage(),
+							},
+							SessionTokenV2: newTestSessionToken(t).ProtoMessage(),
+							ExpirationTime: new(rand.Uint64()),
+							EcPartInfo:     &protoobject.Header_ECPartInfo{RuleIndex: rand.Uint32(), PartIndex: rand.Uint32()},
+							EcPartHashes: [][]byte{
+								testutil.RandByteSlice(32),
+								testutil.RandByteSlice(32),
+							},
+						},
+						CopiesNumber:      rand.Uint32(),
+						ContainerRevision: rand.Uint64(),
+						StreamId:          rand.Uint64(),
+					},
+				},
+			},
+		},
+		{
+			name: "chunk",
+			//nolint:staticcheck
+			body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_Chunk{
+					Chunk: testutil.RandByteSlice(1024),
+				},
+			},
+		},
+		{
+			name: "payload chunk",
+			body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_PayloadChunk{
+					PayloadChunk: &protoobject.PutRequest_Body_ChunkData{
+						SequenceNumber: rand.Uint64(),
+						StreamId:       rand.Uint64(),
+						Payload:        testutil.RandByteSlice(1024),
+					},
+				},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &protoobject.PutRequest{
+				Body: tc.body,
+				MetaHeader: &protosession.RequestMetaHeader{
+					Version: newTestVersionMessage(),
+					Epoch:   rand.Uint64(),
+					Ttl:     rand.Uint32(),
+					XHeaders: []*protosession.XHeader{
+						{Key: "12", Value: "34"},
+						{Key: "56", Value: "78"},
+					},
+					SessionToken:   newTestSessionV1TokenMessage(),
+					SessionTokenV2: newTestComplexSessionToken(t).ProtoMessage(),
+					BearerToken:    newTestBearerTokenMessage(),
+					Origin: &protosession.RequestMetaHeader{
+						Version: newTestVersionMessage(),
+						Epoch:   rand.Uint64(),
+						Ttl:     rand.Uint32(),
+						XHeaders: []*protosession.XHeader{
+							{Key: "12", Value: "34"},
+							{Key: "56", Value: "78"},
+						},
+						MagicNumber:    rand.Uint64(), //nolint:staticcheck
+						ValidUntilTime: rand.Uint64(),
+					},
+					MagicNumber:    rand.Uint64(), //nolint:staticcheck
+					ValidUntilTime: rand.Uint64(),
+				},
+				VerifyHeader: &protosession.RequestVerificationHeader{
+					BodySignature:   newTestSignatureMessage(),
+					MetaSignature:   newTestSignatureMessage(),
+					OriginSignature: newTestSignatureMessage(),
+					Origin: &protosession.RequestVerificationHeader{
+						BodySignature:    newTestSignatureMessage(),
+						MetaSignature:    newTestSignatureMessage(),
+						OriginSignature:  newTestSignatureMessage(),
+						RequestSignature: newTestSignatureMessage(),
+					},
+					RequestSignature: newTestSignatureMessage(),
+				},
+			}
+
+			b, err := proto.Marshal(req)
+			require.NoError(t, err)
+
+			chunks := slices.Collect(slices.Chunk(b, 100))
+			memBuffers := make(mem.BufferSlice, len(chunks))
+			for i := range chunks {
+				memBuffers[i] = mem.SliceBuffer(chunks[i])
+			}
+
+			err = protoscan.ScanMessage(iprotobuf.NewBuffersSlice(memBuffers), protoscan.ObjectPutRequestScheme, protoscan.ScanMessageOptions{})
+			require.NoError(t, err)
+
+			ordered, err := protoscan.ScanMessageOrdered(iprotobuf.NewBuffersSlice(memBuffers), protoscan.ObjectPutRequestScheme, protoscan.ScanMessageOrderedOptions{})
+			require.NoError(t, err)
+			require.True(t, ordered)
+		})
+	}
 }
