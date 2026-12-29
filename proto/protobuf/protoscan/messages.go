@@ -3,6 +3,7 @@ package protoscan
 import (
 	"fmt"
 
+	protoacl "github.com/nspcc-dev/neofs-sdk-go/proto/acl"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
@@ -180,6 +181,73 @@ var (
 		NestedMessageFields: map[protowire.Number]MessageScheme{
 			protosession.FieldSessionTokenBody:      SessionV1TokenBodyScheme,
 			protosession.FieldSessionTokenSignature: SignatureScheme,
+		},
+	}
+)
+
+// ACL.
+var (
+	EACLFilterScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldEACLRecordFilterHeaderType: NewMessageField("header type", FieldTypeEnum),
+			protoacl.FieldEACLRecordFilterMatchType:  NewMessageField("match type", FieldTypeEnum),
+			protoacl.FieldEACLRecordFilterKey:        NewMessageField("key", FieldTypeString),
+			protoacl.FieldEACLRecordFilterValue:      NewMessageField("value", FieldTypeString),
+		},
+	}
+	EACLTargetScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldEACLRecordTargetRole: NewMessageField("role", FieldTypeEnum),
+			protoacl.FieldEACLRecordTargetKeys: NewMessageField("account", FieldTypeBytes),
+		},
+	}
+	EACLRecordScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldEACLRecordOperation: NewMessageField("operation", FieldTypeEnum),
+			protoacl.FieldEACLRecordAction:    NewMessageField("action", FieldTypeEnum),
+			protoacl.FieldEACLRecordFilters:   NewMessageField("filter", FieldTypeNestedMessage),
+			protoacl.FieldEACLRecordTargets:   NewMessageField("record", FieldTypeNestedMessage),
+			protoacl.FieldEACLRecordComment:   NewMessageField("comment", FieldTypeString),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoacl.FieldEACLRecordFilters: EACLFilterScheme,
+			protoacl.FieldEACLRecordTargets: EACLTargetScheme,
+		},
+	}
+	EACLScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldEACLTableVersion:     NewMessageField("version", FieldTypeNestedMessage),
+			protoacl.FieldEACLTableContainerID: NewMessageField("container ID", FieldTypeNestedMessage),
+			protoacl.FieldEACLTableRecords:     NewMessageField("record", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoacl.FieldEACLTableVersion:     VersionScheme,
+			protoacl.FieldEACLTableContainerID: ContainerIDScheme,
+			protoacl.FieldEACLTableRecords:     EACLRecordScheme,
+		},
+	}
+	BearerTokenBodyScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldBearerTokenBodyEACLTable: NewMessageField("extended ACL", FieldTypeNestedMessage),
+			protoacl.FieldBearerTokenBodyOwnerID:   NewMessageField("owner ID", FieldTypeNestedMessage),
+			protoacl.FieldBearerTokenBodyLifetime:  NewMessageField("lifetime", FieldTypeNestedMessage),
+			protoacl.FieldBearerTokenBodyIssuer:    NewMessageField("issuer", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoacl.FieldBearerTokenBodyEACLTable: EACLScheme,
+			protoacl.FieldBearerTokenBodyOwnerID:   UserIDScheme,
+			protoacl.FieldBearerTokenBodyLifetime:  TokenLifetimeScheme,
+			protoacl.FieldBearerTokenBodyIssuer:    UserIDScheme,
+		},
+	}
+	BearerTokenScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoacl.FieldBearerTokenBody:      NewMessageField("body", FieldTypeNestedMessage),
+			protoacl.FieldBearerTokenSignature: NewMessageField("signature", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoacl.FieldBearerTokenBody:      BearerTokenBodyScheme,
+			protoacl.FieldBearerTokenSignature: SignatureScheme,
 		},
 	}
 )
@@ -393,6 +461,93 @@ var (
 		},
 		NestedMessageFields: map[protowire.Number]MessageScheme{
 			protoobject.FieldRangeResponseBodySplitInfo: ObjectSplitInfoScheme,
+		},
+	}
+)
+
+// Requests.
+var (
+	RequestMetaHeaderScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protosession.FieldRequestMetaHeaderVersion:        NewMessageField("protocol version", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderEpoch:          NewMessageField("epoch", FieldTypeUint64),
+			protosession.FieldRequestMetaHeaderTTL:            NewMessageField("TTL", FieldTypeUint32),
+			protosession.FieldRequestMetaHeaderXHeaders:       NewMessageField("X-header", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderSessionToken:   NewMessageField("session V1 token", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderBearerToken:    NewMessageField("bearer token", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderOrigin:         NewMessageField("origin", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderMagicNumber:    NewMessageField("magic number", FieldTypeUint64),
+			protosession.FieldRequestMetaHeaderSessionTokenV2: NewMessageField("session V2 token", FieldTypeNestedMessage),
+			protosession.FieldRequestMetaHeaderValidUntilTime: NewMessageField("valid until time", FieldTypeUint64),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protosession.FieldRequestMetaHeaderVersion:        VersionScheme,
+			protosession.FieldRequestMetaHeaderXHeaders:       ObjectAttributeScheme,
+			protosession.FieldRequestMetaHeaderSessionToken:   SessionV1TokenScheme,
+			protosession.FieldRequestMetaHeaderBearerToken:    BearerTokenScheme,
+			protosession.FieldRequestMetaHeaderSessionTokenV2: SessionTokenScheme,
+		},
+		RecursiveField: protosession.FieldRequestMetaHeaderOrigin,
+	}
+	RequestVerificationHeaderScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protosession.FieldRequestVerificationHeaderBodySignature:    NewMessageField("body signature", FieldTypeNestedMessage),
+			protosession.FieldRequestVerificationHeaderMetaSignature:    NewMessageField("meta signature", FieldTypeNestedMessage),
+			protosession.FieldRequestVerificationHeaderOriginSignature:  NewMessageField("origin signature", FieldTypeNestedMessage),
+			protosession.FieldRequestVerificationHeaderOrigin:           NewMessageField("origin", FieldTypeNestedMessage),
+			protosession.FieldRequestVerificationHeaderRequestSignature: NewMessageField("request signature", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protosession.FieldRequestVerificationHeaderBodySignature:    SignatureScheme,
+			protosession.FieldRequestVerificationHeaderMetaSignature:    SignatureScheme,
+			protosession.FieldRequestVerificationHeaderOriginSignature:  SignatureScheme,
+			protosession.FieldRequestVerificationHeaderRequestSignature: SignatureScheme,
+		},
+		RecursiveField: protosession.FieldRequestVerificationHeaderOrigin,
+	}
+	ObjectPutRequestInitScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoobject.FieldPutRequestBodyInitID:                NewMessageField("ID", FieldTypeNestedMessage),
+			protoobject.FieldPutRequestBodyInitSignature:         NewMessageField("signature", FieldTypeNestedMessage),
+			protoobject.FieldPutRequestBodyInitHeader:            NewMessageField("header", FieldTypeNestedMessage),
+			protoobject.FieldPutRequestBodyInitCopiesNumber:      NewMessageField("copies number", FieldTypeUint64),
+			protoobject.FieldPutRequestBodyInitContainerRevision: NewMessageField("container revision", FieldTypeUint64),
+			protoobject.FieldPutRequestBodyInitStreamId:          NewMessageField("stream ID", FieldTypeUint64),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoobject.FieldPutRequestBodyInitID:        ObjectIDScheme,
+			protoobject.FieldPutRequestBodyInitSignature: SignatureScheme,
+			protoobject.FieldGetResponseBodyInitHeader:   ObjectHeaderScheme,
+		},
+	}
+	ObjectPutRequestChunkDataScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoobject.FieldPutRequestBodyChunkDataSequenceNumber: NewMessageField("sequence number", FieldTypeUint64),
+			protoobject.FieldPutRequestBodyChunkDataStreamId:       NewMessageField("stream ID", FieldTypeUint64),
+			protoobject.FieldPutRequestBodyChunkDataPayload:        NewMessageField("stream ID", FieldTypeBytes),
+		},
+	}
+	ObjectPutRequestBodyScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protoobject.FieldPutRequestBodyInit:         NewMessageField("init", FieldTypeNestedMessage),
+			protoobject.FieldPutRequestBodyChunk:        NewMessageField("chunk", FieldTypeBytes),
+			protoobject.FieldPutRequestBodyPayloadChunk: NewMessageField("payload chunk", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protoobject.FieldPutRequestBodyInit:         ObjectPutRequestInitScheme,
+			protoobject.FieldPutRequestBodyPayloadChunk: ObjectPutRequestChunkDataScheme,
+		},
+	}
+	ObjectPutRequestScheme = MessageScheme{
+		Fields: map[protowire.Number]MessageField{
+			protobuf.FieldResponseBody:               NewMessageField("body", FieldTypeNestedMessage),
+			protobuf.FieldResponseMetaHeader:         NewMessageField("meta header", FieldTypeNestedMessage),
+			protobuf.FieldResponseVerificationHeader: NewMessageField("verification header", FieldTypeNestedMessage),
+		},
+		NestedMessageFields: map[protowire.Number]MessageScheme{
+			protobuf.FieldResponseBody:               ObjectPutRequestBodyScheme,
+			protobuf.FieldResponseMetaHeader:         RequestMetaHeaderScheme,
+			protobuf.FieldResponseVerificationHeader: RequestVerificationHeaderScheme,
 		},
 	}
 )

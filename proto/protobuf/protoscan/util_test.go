@@ -3,6 +3,7 @@ package protoscan_test
 import (
 	"crypto/sha256"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +15,10 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/internal/testutil"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
+	protoacl "github.com/nspcc-dev/neofs-sdk-go/proto/acl"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
+	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
+	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"github.com/nspcc-dev/neofs-sdk-go/session"
 	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
 	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
@@ -161,4 +165,110 @@ func newTestChildObject(t testing.TB) object.Object {
 func encodePacked(s ...[]byte) []byte {
 	b := slices.Concat(s...)
 	return slices.Concat(protowire.AppendVarint(nil, uint64(len(b))), b)
+}
+
+func newTestUUIDV4() []byte {
+	uid := uuid.New()
+	return uid[:]
+}
+
+func newTestSignatureMessage() *protorefs.Signature {
+	return &protorefs.Signature{
+		Key:    testutil.RandByteSlice(33),
+		Sign:   testutil.RandByteSlice(64),
+		Scheme: protorefs.SignatureScheme(rand.Int32()),
+	}
+}
+
+func newTestChecksumMessage() *protorefs.Checksum {
+	return &protorefs.Checksum{
+		Type: protorefs.ChecksumType(rand.Int32()),
+		Sum:  testutil.RandByteSlice(128),
+	}
+}
+
+func newTestVersionMessage() *protorefs.Version {
+	return &protorefs.Version{
+		Major: rand.Uint32(),
+		Minor: rand.Uint32(),
+	}
+}
+
+func newTestSessionV1TokenMessage() *protosession.SessionToken {
+	return &protosession.SessionToken{
+		Body: &protosession.SessionToken_Body{
+			Id:      newTestUUIDV4(),
+			OwnerId: usertest.ID().ProtoMessage(),
+			Lifetime: &protosession.SessionToken_Body_TokenLifetime{
+				Exp: rand.Uint64(),
+				Nbf: rand.Uint64(),
+				Iat: rand.Uint64(),
+			},
+			SessionKey: testutil.RandByteSlice(33),
+			Context: &protosession.SessionToken_Body_Object{
+				Object: &protosession.ObjectSessionContext{
+					Verb: protosession.ObjectSessionContext_Verb(rand.Int32()),
+					Target: &protosession.ObjectSessionContext_Target{
+						Container: &protorefs.ContainerID{Value: testutil.RandByteSlice(32)},
+						Objects: []*protorefs.ObjectID{
+							oidtest.ID().ProtoMessage(),
+							oidtest.ID().ProtoMessage(),
+						},
+					},
+				},
+			},
+		},
+		Signature: newTestSignatureMessage(),
+	}
+}
+
+func newTestEACLMessage() *protoacl.EACLTable {
+	return &protoacl.EACLTable{
+		Version:     newTestVersionMessage(),
+		ContainerId: cidtest.ID().ProtoMessage(),
+		Records: []*protoacl.EACLRecord{
+			{
+				Operation: protoacl.Operation(rand.Int32()),
+				Action:    protoacl.Action(rand.Int32()),
+				Filters: []*protoacl.EACLRecord_Filter{
+					{HeaderType: protoacl.HeaderType(rand.Int32()), MatchType: protoacl.MatchType(rand.Int32()), Key: "key1", Value: "value1"},
+					{HeaderType: protoacl.HeaderType(rand.Int32()), MatchType: protoacl.MatchType(rand.Int32()), Key: "key2", Value: "value2"},
+				},
+				Targets: []*protoacl.EACLRecord_Target{
+					{Role: protoacl.Role(rand.Int32()), Keys: [][]byte{testutil.RandByteSlice(33), testutil.RandByteSlice(33)}},
+					{Role: protoacl.Role(rand.Int32()), Keys: [][]byte{testutil.RandByteSlice(33), testutil.RandByteSlice(33)}},
+				},
+				Comment: "hello",
+			},
+			{
+				Operation: protoacl.Operation(rand.Int32()),
+				Action:    protoacl.Action(rand.Int32()),
+				Filters: []*protoacl.EACLRecord_Filter{
+					{HeaderType: protoacl.HeaderType(rand.Int32()), MatchType: protoacl.MatchType(rand.Int32()), Key: "key3", Value: "value3"},
+					{HeaderType: protoacl.HeaderType(rand.Int32()), MatchType: protoacl.MatchType(rand.Int32()), Key: "key4", Value: "value4"},
+				},
+				Targets: []*protoacl.EACLRecord_Target{
+					{Role: protoacl.Role(rand.Int32()), Keys: [][]byte{testutil.RandByteSlice(33), testutil.RandByteSlice(33)}},
+					{Role: protoacl.Role(rand.Int32()), Keys: [][]byte{testutil.RandByteSlice(33), testutil.RandByteSlice(33)}},
+				},
+				Comment: "world",
+			},
+		},
+	}
+}
+
+func newTestBearerTokenMessage() *protoacl.BearerToken {
+	return &protoacl.BearerToken{
+		Body: &protoacl.BearerToken_Body{
+			EaclTable: newTestEACLMessage(),
+			OwnerId:   usertest.ID().ProtoMessage(),
+			Lifetime: &protoacl.BearerToken_Body_TokenLifetime{
+				Exp: rand.Uint64(),
+				Nbf: rand.Uint64(),
+				Iat: rand.Uint64(),
+			},
+			Issuer: usertest.ID().ProtoMessage(),
+		},
+		Signature: newTestSignatureMessage(),
+	}
 }
