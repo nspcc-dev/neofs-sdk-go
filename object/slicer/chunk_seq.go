@@ -5,18 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
+	"google.golang.org/grpc/mem"
 )
 
 // ReadNextChunkFunc reads sequence of data chunks within user context.
-type ReadNextChunkFunc = func(context.Context) ([]byte, error)
+type ReadNextChunkFunc = func(context.Context) (*protobuf.BuffersSlice, error)
 
 // WriteHeaderWithChunksFunc handles object with chunked payload within some
 // context.
-type WriteHeaderWithChunksFunc = func(ctx context.Context, header object.Object, chunks [][]byte) error
+type WriteHeaderWithChunksFunc = func(ctx context.Context, header object.Object, chunks []protobuf.BuffersSlice) error
 
 // SplitChunkSeqOptions groups [SplitChunkSeq] options.
 type SplitChunkSeqOptions struct {
@@ -37,8 +40,15 @@ func newSealError(desc string, cause error) error {
 	return fmt.Errorf("seal %s: %w", desc, cause)
 }
 
-func sealAndWriteObject(ctx context.Context, desc string, header *object.Object, signer neofscrypto.Signer, meta dynamicObjectMetadata, chunks [][]byte, modifyHeaderHook ModifyObjectHeaderHook, writeFn WriteHeaderWithChunksFunc) (oid.ID, error) {
-	id, err := sealSplitLeafObject(signer, meta, header, chunks, modifyHeaderHook)
+func sealAndWriteObject(ctx context.Context, desc string, header *object.Object, signer neofscrypto.Signer, meta dynamicObjectMetadata, chunks []protobuf.BuffersSlice, modifyHeaderHook ModifyObjectHeaderHook, writeFn WriteHeaderWithChunksFunc) (oid.ID, error) {
+	var hook func(*object.Object) error
+	if modifyHeaderHook != nil {
+		hook = func(hdr *object.Object) error {
+			return modifyHeaderHook(hdr, chunks)
+		}
+	}
+
+	id, err := sealSplitLeafObject(signer, meta, header, hook)
 	if err != nil {
 		return oid.ID{}, newSealError(desc, err)
 	}
@@ -143,59 +153,69 @@ func SplitChunkSeq(ctx context.Context, srcHdr object.Object, signer neofscrypto
 		return oid.ID{}, err
 	}
 
-	readCheckedFn := func() ([]byte, error) {
+	readCheckedFn := func() (protobuf.BuffersSlice, error) {
 		chunk, err := readFn(ctx)
 		if err != nil {
 			if chunk != nil {
-				return nil, errNilChunkWithError
+				return protobuf.BuffersSlice{}, errNilChunkWithError
 			}
 			if errors.Is(err, io.EOF) {
-				return nil, nil
+				return protobuf.BuffersSlice{}, nil
 			}
-			return nil, fmt.Errorf("read next chunk: %w", err)
+			return protobuf.BuffersSlice{}, fmt.Errorf("read next chunk: %w", err)
 		}
 
-		if len(chunk) == 0 {
-			return nil, errEmptyChunkWithoutError
+		if chunk.Len() == 0 {
+			return protobuf.BuffersSlice{}, errEmptyChunkWithoutError
 		}
 
-		return chunk, nil
+		return *chunk, nil
 	}
 
-	var chunks [][]byte
-	var lastChunkRem []byte
+	var chunks []protobuf.BuffersSlice
+	var lastChunkRem protobuf.BuffersSlice
 
 	for prevRead := uint32(0); ; {
 		chunk, err := readCheckedFn()
 		if err != nil {
 			return oid.ID{}, err
 		}
-		if chunk == nil {
+
+		chunkLen := chunk.Len()
+
+		if chunkLen == 0 {
 			break
 		}
 
 		untilLimit := maxLeafPayloadLen - prevRead
 
-		if uint64(len(chunk)) <= uint64(untilLimit) {
-			prevRead += uint32(len(chunk))
+		if uint64(chunkLen) <= uint64(untilLimit) {
+			prevRead += uint32(chunkLen)
 			chunks = append(chunks, chunk)
 			continue
 		}
 
 		if untilLimit > 0 {
-			chunks = append(chunks, chunk[:untilLimit:untilLimit])
+			if uint64(untilLimit) > math.MaxInt {
+				return oid.ID{}, fmt.Errorf("cannot cut chunk: offset %d overflows int", untilLimit)
+			}
+			tail, ok := chunk.MoveNext(int(untilLimit)) // chunk is modified similar to chunk = chunk[untilLimit:] after this
+			if !ok {
+				panic(fmt.Sprintf("cannot cut chunk with len=%d to offset=%d", chunkLen, untilLimit))
+			}
+			chunks = append(chunks, tail)
 		}
-		lastChunkRem = chunk[untilLimit:]
+		lastChunkRem = chunk
 
 		break
 	}
 
 	rootMeta := newDynamicObjectMetadata()
 	for i := range chunks {
-		rootMeta.accumulateNextPayloadChunk(chunks[i])
+		rootMeta.accumulateNextPayloadChunkBuffers(chunks[i])
 	}
 
-	if lastChunkRem == nil { // small object
+	if lastChunkRem.Len() == 0 { // small object
 		return sealAndWriteObject(ctx, "small object", &srcHdr, signer, rootMeta, chunks, opts.modifyLeafHeaderHook, writeFn)
 	}
 
@@ -217,39 +237,48 @@ func SplitChunkSeq(ctx context.Context, srcHdr object.Object, signer neofscrypto
 
 	// mid split children
 	for prevRead := uint32(0); ; {
-		var chunk []byte
-		if uint64(len(lastChunkRem)) > uint64(maxLeafPayloadLen) {
+		var chunk protobuf.BuffersSlice
+
+		if lastChunkRemLen := lastChunkRem.Len(); uint64(lastChunkRemLen) > uint64(maxLeafPayloadLen) {
 			chunk = lastChunkRem
 		} else {
-			if len(lastChunkRem) > 0 {
-				chunks = [][]byte{lastChunkRem}
-				prevRead = uint32(len(lastChunkRem))
-				lastChunkRem = nil
+			if lastChunkRemLen > 0 {
+				chunks = []protobuf.BuffersSlice{lastChunkRem}
+				prevRead = uint32(lastChunkRemLen)
+				lastChunkRem = protobuf.BuffersSlice{}
 			}
 
 			chunk, err = readCheckedFn()
 			if err != nil {
 				return oid.ID{}, err
 			}
-			if chunk == nil {
+			if chunk.Len() == 0 {
 				break
 			}
 		}
 
+		chunkLen := chunk.Len()
 		untilLimit := maxLeafPayloadLen - prevRead
 
-		if uint64(len(chunk)) <= uint64(untilLimit) {
-			prevRead += uint32(len(chunk))
+		if uint64(chunkLen) <= uint64(untilLimit) {
+			prevRead += uint32(chunkLen)
 			chunks = append(chunks, chunk)
 			continue
 		}
 
 		if untilLimit > 0 {
-			chunks = append(chunks, chunk[:untilLimit:untilLimit])
+			if uint64(untilLimit) > math.MaxInt {
+				return oid.ID{}, fmt.Errorf("cannot cut chunk: offset %d overflows int", untilLimit)
+			}
+			tail, ok := chunk.MoveNext(int(untilLimit)) // chunk is modified similar to chunk = chunk[untilLimit:] after this
+			if !ok {
+				panic(fmt.Sprintf("cannot cut chunk with len=%d to offset=%d", chunkLen, untilLimit))
+			}
+			chunks = append(chunks, tail)
 		}
 
 		for i := range chunks {
-			childMeta.accumulateNextPayloadChunk(chunks[i])
+			childMeta.accumulateNextPayloadChunkBuffers(chunks[i])
 		}
 
 		midChildHdr := newChildObjectHeader(srcHdr)
@@ -264,10 +293,10 @@ func SplitChunkSeq(ctx context.Context, srcHdr object.Object, signer neofscrypto
 		extendSplitChain(&splitChain, midChildID, midChildHdr.PayloadSize())
 
 		for i := range chunks {
-			rootMeta.accumulateNextPayloadChunk(chunks[i])
+			rootMeta.accumulateNextPayloadChunkBuffers(chunks[i])
 		}
 
-		lastChunkRem = chunk[untilLimit:]
+		lastChunkRem = chunk
 		childMeta.reset()
 		chunks = nil
 		prevRead = 0
@@ -275,17 +304,17 @@ func SplitChunkSeq(ctx context.Context, srcHdr object.Object, signer neofscrypto
 
 	// finalize header of the parent object
 	for i := range chunks {
-		rootMeta.accumulateNextPayloadChunk(chunks[i])
+		rootMeta.accumulateNextPayloadChunkBuffers(chunks[i])
 	}
 
-	parentID, err := sealSplitLeafObject(signer, rootMeta, &srcHdr, nil, nil)
+	parentID, err := sealSplitLeafObject(signer, rootMeta, &srcHdr, nil)
 	if err != nil {
 		return oid.ID{}, newSealError("parent", err)
 	}
 
 	// last child
 	for i := range chunks {
-		childMeta.accumulateNextPayloadChunk(chunks[i])
+		childMeta.accumulateNextPayloadChunkBuffers(chunks[i])
 	}
 
 	lastChildHdr := newChildObjectHeader(srcHdr)
@@ -317,7 +346,9 @@ func SplitChunkSeq(ctx context.Context, srcHdr object.Object, signer neofscrypto
 	childMeta.reset()
 	childMeta.accumulateNextPayloadChunk(linkerPayload)
 
-	_, err = sealAndWriteObject(ctx, "linker", &linkerHdr, signer, childMeta, [][]byte{linkerPayload}, opts.modifyLeafHeaderHook, writeFn)
+	linkerPayloadBuffers := []protobuf.BuffersSlice{protobuf.NewBuffersSlice(mem.BufferSlice{mem.SliceBuffer(linkerPayload)})}
+
+	_, err = sealAndWriteObject(ctx, "linker", &linkerHdr, signer, childMeta, linkerPayloadBuffers, opts.modifyLeafHeaderHook, writeFn)
 
 	return parentID, err
 }

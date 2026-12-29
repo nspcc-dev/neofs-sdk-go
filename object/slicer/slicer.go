@@ -16,6 +16,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/session"
 	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
@@ -48,7 +49,7 @@ type NetworkedClient interface {
 
 // ModifyObjectHeaderHook allows to modify header of the objects with chunked
 // payload if needed.
-type ModifyObjectHeaderHook = func(header *object.Object, chunks [][]byte) error
+type ModifyObjectHeaderHook = func(header *object.Object, chunks []protobuf.BuffersSlice) error
 
 // Slicer converts input raw data streams into NeoFS objects. Working Slicer
 // must be constructed via New.
@@ -641,12 +642,12 @@ func (x *PayloadWriter) _writeChild(ctx context.Context, meta dynamicObjectMetad
 	return nil
 }
 
-func sealSplitLeafObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadChunks [][]byte, modifyHeaderHook ModifyObjectHeaderHook) (oid.ID, error) {
+func sealSplitLeafObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, modifyHeaderHook func(*object.Object) error) (oid.ID, error) {
 	header.SetPayloadChecksum(checksum.NewFromHash(checksum.SHA256, meta.checksum))
 	header.SetPayloadSize(meta.length)
 
 	if modifyHeaderHook != nil {
-		err := modifyHeaderHook(header, payloadChunks)
+		err := modifyHeaderHook(header)
 		if err != nil {
 			return oid.ID{}, fmt.Errorf("split chain modifier error: %w", err)
 		}
@@ -672,19 +673,19 @@ func sealSplitLeafObject(signer neofscrypto.Signer, meta dynamicObjectMetadata, 
 }
 
 func (x *PayloadWriter) flushObjectMetadata(signer neofscrypto.Signer, meta dynamicObjectMetadata, header *object.Object, payloadBuffers [][]byte, virtualObject bool) (oid.ID, error) {
-	var modifyHeaderHook ModifyObjectHeaderHook
+	var modifyHeaderHook func(*object.Object) error
 	if x.splitChainModifier != nil && !virtualObject {
-		modifyHeaderHook = func(header *object.Object, chunks [][]byte) error {
-			payloadReaders := make([]io.Reader, len(chunks))
-			for i := range chunks {
-				payloadReaders[i] = bytes.NewReader(chunks[i])
+		modifyHeaderHook = func(header *object.Object) error {
+			payloadReaders := make([]io.Reader, len(payloadBuffers))
+			for i := range payloadBuffers {
+				payloadReaders[i] = bytes.NewReader(payloadBuffers[i])
 			}
 
 			return x.splitChainModifier(header, io.MultiReader(payloadReaders...))
 		}
 	}
 
-	return sealSplitLeafObject(signer, meta, header, payloadBuffers, modifyHeaderHook)
+	return sealSplitLeafObject(signer, meta, header, modifyHeaderHook)
 }
 
 func (x *PayloadWriter) writeInMemObject(ctx context.Context, signer user.Signer, w ObjectWriter, header object.Object, payloadBuffers [][]byte, meta dynamicObjectMetadata, prm client.PrmObjectPutInit) (oid.ID, error) {
@@ -751,6 +752,11 @@ func (x *PayloadWriter) accumulateNextPayloadChunk(chunk []byte) {
 func (x *dynamicObjectMetadata) accumulateNextPayloadChunk(chunk []byte) {
 	x.length += uint64(len(chunk))
 	x.checksum.Write(chunk)
+}
+
+func (x *dynamicObjectMetadata) accumulateNextPayloadChunkBuffers(chunk protobuf.BuffersSlice) {
+	x.length += uint64(chunk.Len())
+	_, _ = chunk.WriteTo(x.checksum)
 }
 
 // reset resets all accumulated metadata.

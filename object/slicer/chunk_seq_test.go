@@ -18,10 +18,12 @@ import (
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object/slicer"
+	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	sessiontest "github.com/nspcc-dev/neofs-sdk-go/session/test"
 	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/mem"
 )
 
 func assertResultingParentHeader(t *testing.T, srcHdr object.Object, srcPayload []byte, resID oid.ID, resHdr object.Object) {
@@ -157,20 +159,20 @@ func assertResultingSplitParts(t *testing.T, srcHdr object.Object, srcPayload []
 }
 
 func readFuncForChunks(chunks [][]byte) slicer.ReadNextChunkFunc {
-	return func(context.Context) ([]byte, error) {
+	return func(context.Context) (*protobuf.BuffersSlice, error) {
 		if len(chunks) == 0 {
 			return nil, io.EOF
 		}
 		chunk := chunks[0]
 		chunks = chunks[1:]
-		return chunk, nil
+		return new(protobuf.NewBuffersSlice(mem.BufferSlice{mem.SliceBuffer(chunk)})), nil
 	}
 }
 
 func TestSplitChunkSeq(t *testing.T) {
 	ctx := context.Background()
 	signer := neofscryptotest.Signer()
-	nopWriter := func(context.Context, object.Object, [][]byte) error { return nil }
+	nopWriter := func(context.Context, object.Object, []protobuf.BuffersSlice) error { return nil }
 
 	t.Run("invalid input", func(t *testing.T) {
 		t.Run("zero leaf length limit", func(t *testing.T) {
@@ -249,23 +251,23 @@ func TestSplitChunkSeq(t *testing.T) {
 
 	t.Run("reader error", func(t *testing.T) {
 		t.Run("error with non-nil chunk", func(t *testing.T) {
-			id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) ([]byte, error) {
-				return []byte{}, errors.New("any error")
+			id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) (*protobuf.BuffersSlice, error) {
+				return new(protobuf.BuffersSlice), errors.New("any error")
 			}, nopWriter, slicer.SplitChunkSeqOptions{})
 			require.EqualError(t, err, "received error with non-nil chunk")
 			require.Zero(t, id)
 		})
 
 		t.Run("empty chunk without error", func(t *testing.T) {
-			id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) ([]byte, error) {
-				return []byte{}, nil
+			id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) (*protobuf.BuffersSlice, error) {
+				return new(protobuf.BuffersSlice), nil
 			}, nopWriter, slicer.SplitChunkSeqOptions{})
 			require.EqualError(t, err, "received empty chunk without an error")
 			require.Zero(t, id)
 		})
 
 		readErr := errors.New("any read error")
-		id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) ([]byte, error) {
+		id, err := slicer.SplitChunkSeq(ctx, object.Object{}, signer, 1, func(context.Context) (*protobuf.BuffersSlice, error) {
 			return nil, readErr
 		}, nopWriter, slicer.SplitChunkSeqOptions{})
 		require.ErrorIs(t, err, readErr)
@@ -276,8 +278,12 @@ func TestSplitChunkSeq(t *testing.T) {
 	testUnsplitObject := func(t *testing.T, hdr object.Object) {
 		newWriteFunc := func() (*[]object.Object, slicer.WriteHeaderWithChunksFunc) {
 			var resObjects []object.Object
-			writeChunkFn := func(gotCtx context.Context, header object.Object, chunks [][]byte) error {
-				header.SetPayload(slices.Concat(chunks...))
+			writeChunkFn := func(gotCtx context.Context, header object.Object, chunks []protobuf.BuffersSlice) error {
+				var payload []byte
+				for i := range chunks {
+					payload = append(payload, chunks[i].ReadOnlyData()...)
+				}
+				header.SetPayload(payload)
 				resObjects = append(resObjects, header)
 				return nil
 			}
@@ -352,8 +358,12 @@ func TestSplitChunkSeq(t *testing.T) {
 	testSplitObject := func(t *testing.T, hdr object.Object) {
 		newWriteFunc := func() (*[]object.Object, slicer.WriteHeaderWithChunksFunc) {
 			var resObjects []object.Object
-			writeChunkFn := func(gotCtx context.Context, header object.Object, chunks [][]byte) error {
-				header.SetPayload(slices.Concat(chunks...))
+			writeChunkFn := func(gotCtx context.Context, header object.Object, chunks []protobuf.BuffersSlice) error {
+				var payload []byte
+				for i := range chunks {
+					payload = append(payload, chunks[i].ReadOnlyData()...)
+				}
+				header.SetPayload(payload)
 				resObjects = append(resObjects, header)
 				return nil
 			}
